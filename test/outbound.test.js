@@ -26,6 +26,15 @@ test('outbound sending follows targeting, days, hours and campaign limit', () =>
   assert.deepStrictEqual(run({ days: [1] }, { isReply: true }), []);
 });
 
+test('a deleted campaign only allows answering a fresh message', () => {
+  const at = new Date('2026-12-27T10:00:00Z'), number = { id: 1, provider: 'cloud', daily_cap: 20 }, contact = {};
+  const check = (hours, isReply) => guard.checkSend({ contact, campaign: { type: 'warm', status: 'deleted', max_followups: 2 }, number, sentToday: 0, isReply, now: at, timeZone: 'Africa/Cairo',
+    enrollment: { status: 'replied', followups: 0, last_in_at: new Date(+at - hours * 36e5) } });
+  assert.deepStrictEqual(check(1, true), []);
+  assert.ok(check(25, true).includes('الحملة مش مفعلة'));
+  assert.ok(check(1, false).includes('الحملة مش مفعلة'));
+});
+
 test('first outbound message rules', () => {
   const c = guard.cleanConditions({ max_first_chars: 100 });
   assert.strictEqual(guard.checkFirstMessage('صباح الخير', c).length, 0);
