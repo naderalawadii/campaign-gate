@@ -332,3 +332,4 @@ body.modal-open{overflow:hidden}
  .login .card{padding:20px 16px}
  .login .login-modes{gap:6px}
 }
+.person{display:flex;align-items:center;gap:10px;min-width:0}.person .face,.person .avatar,.mobile-thread-top .face,.mobile-thread-top .avatar{width:36px;height:36px;flex:none}.conv span.person{display:flex;color:var(--ink);font-size:inherit}.conv .person b{overflow:hidden;text-overflow:ellipsis}

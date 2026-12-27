@@ -117,6 +117,9 @@ async function importChat() {
     field(caption('على أنهي رقم واتساب'), line), field(caption('رقم العميل'), phone), field(caption('اسم العميل'), name), field(caption('ملف الدردشة'), file), next));
 }
 
+// WhatsApp photo when the person shows it, otherwise the first letter.
+const callerFace = c => c.photo ? h('img', { class: 'face', src: c.photo, alt: '' }) : h('span', { class: 'avatar', 'aria-hidden': 'true' }, [...(c.name || '').replace(/^@/, '').trim() || '#'][0]);
+
 pages.inbox = async () => {
   const all = await api('conversations');
   const filters = { all: [caption('الكل'), () => true], replied: [caption('محتاجة رد'), c => c.status === 'replied' || c.status === 'drafted'], won: [caption('تحقق الهدف'), c => c.status === 'won'] };
@@ -142,16 +145,16 @@ pages.inbox = async () => {
   };
   return [title, h('div', { class: 'inbox' + (state.mobileThread ? ' mobile-thread-open' : '') },
     h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onclick: () => go('inbox', { conv: c.id, mobileThread: true }) },
-      h('b', {}, c.name || c.phone), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? caption('طلب الإيقاف') : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
+      h('span', { class: 'person' }, callerFace(c), h('b', { dir: 'auto' }, c.name || c.phone)), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? caption('طلب الإيقاف') : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
     h('div', { class: 'pane thread' },
       h('div',{class:'mobile-thread-top'},
         btn(tr('المحادثات','Back to inbox'),()=>go('inbox',{mobileThread:false}),'sm'),
-        h('strong',{},d.contact.name || d.contact.phone)),
+        callerFace(d.contact),h('strong',{dir:'auto'},d.contact.name || d.contact.phone)),
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
       h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : imported && !d.contact.consent_source ? tag('للقراءة فقط: مفيش موافقة موثقة', 'warn') : [reply,
         h('div', { class: 'row' }, inbound ? btn(caption('جهز ردي للموافقة'), compose, 'go', 'check') : btn(caption('سجل الرد وجهز الإجابة'), record, 'go', 'spark', 'record'),
           btn(inbound ? caption('خلي الوكيل يقترح') : caption('أعد التجهيز'), suggest))])),
-    h('aside', { class: 'pane details' }, h('b', {}, d.contact.name || d.contact.phone), h('div', { class: 'muted' }, d.contact.company),
+    h('aside', { class: 'pane details' }, h('div', { class: 'person' }, callerFace(d.contact), h('b', { dir: 'auto' }, d.contact.name || d.contact.phone)), h('div', { class: 'muted' }, d.contact.company),
       d.number.provider==='linked' ? h('p',{class:'muted'},'الردود بتوصل تلقائيًا. لازم تستنى رسالة من العميل قبل أي متابعة.') : d.campaign.type==='inbound' && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله سجل موافقته الأول من صفحة العملاء.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
       h('dl', {}, [[caption('الرقم'), d.contact.phone], [caption('المسمى'), d.contact.title], [caption('الحملة'), d.campaign.name], [caption('من رقم'), d.number.label], [caption('مصدر الموافقة'), d.contact.consent_source], [caption('تاريخ الموافقة'), d.contact.consent_date], [caption('ملاحظات'), d.contact.notes]]
         .filter(x => x[1]).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
