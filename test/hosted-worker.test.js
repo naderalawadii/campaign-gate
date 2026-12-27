@@ -26,17 +26,25 @@ test('stored sessions are encrypted, bound to one slot and removed with it',asyn
   await writeFile(join(dir,'a','g1','Default','Cache','x'),'cache');
   assert.equal(await a.save('g1'),false,'an unlinked slot is not stored');
   await ready(db,'g1');
+  await writeFile(join(dir,'a','g1','Default','IndexedDB','db','2.ldb'),'old table');
   assert.equal(await a.save('g1'),true);
-  assert.equal(await a.save('g1'),false,'unchanged sessions are not written again');
-  const {data}=await db.one('select data from linked_sessions');
-  assert.ok(!Buffer.from(data,'base64').includes('device-secret'));
+  const {data}=await db.one("select data from linked_session_files where path like '%1.log'");
+  assert.ok(!Buffer.from(data).includes('device-secret'));
+  await db.query("update linked_session_files set saved_at='2020-01-01'");
+  await rm(join(dir,'a','g1','Default','IndexedDB','db','2.ldb'));
+  await writeFile(join(dir,'a','g1','Default','IndexedDB','db','3.ldb'),'new table');
+  await a.save('g1');
+  assert.deepEqual((await db.query("select path,saved_at>'2021-01-01' as sent from linked_session_files order by path")).map(r=>[r.path.at(-5),r.sent]),
+    [['1',false],['3',true]],'only changed files are sent and removed files are deleted');
   assert.equal(await b.restore('g1'),true);
   assert.equal(await readFile(join(dir,'b','g1','Default','IndexedDB','db','1.log'),'utf8'),'device-secret');
   await assert.rejects(readFile(join(dir,'b','g1','Default','Cache','x')));
-  await db.query("insert into linked_sessions values('g2',$1,now())",[data]);
+  await db.query("insert into linked_session_files values('g2','Default/IndexedDB/db/1.log','x',$1,now())",[data]);
   await assert.rejects(b.restore('g2'),'a copy cannot be moved to another slot');
   await b.sweep();
-  assert.deepEqual((await db.query('select generation from linked_sessions')).map(r=>r.generation),['g1']);
+  const small=sessionStore({db,key,profile:at('a'),limit:5});
+  await assert.rejects(small.save('g1'),{code:'TOO_LARGE_0MB'});
+  assert.deepEqual((await db.query('select distinct generation from linked_session_files')).map(r=>r.generation),['g1']);
   // Disconnecting while no worker runs also deletes the copy.
   const post=linkedRoutes({db,key,now:()=>new Date(),fail:m=>{throw Error(m);}})[1][2];
   await post([],{action:'disconnect'},{});
@@ -66,7 +74,7 @@ test('a linked session survives startup failures and is stored on stop',async()=
   await ready(db,'g1');
   const clients=[], cleaned=[], saved=[];
   const service=runtime({db,hooks:{flush:async()=>{}},key,renderQR:async c=>c,
-    cleanup:async g=>{cleaned.push(g);},save:async g=>{saved.push([g,clients.at(-1).closed]);},
+    cleanup:async g=>{cleaned.push(g);},save:async g=>{saved.push([g,clients.at(-1).closed]);return true;},
     createClient:()=>{
       const c=Object.assign(new EventEmitter(),{closed:false,initialize:async()=>{if(clients.length===1) throw Error('network');},
         destroy:async()=>{c.closed=true;},logout:async()=>{}});

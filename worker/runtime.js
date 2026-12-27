@@ -18,6 +18,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
     if (item) {
       running.delete(slot.generation);
       item.client.removeAllListeners();
+      await item.saving;
       if (item.client.info) await item.client.logout().catch(() => {});
       await destroy(item.client);
     }
@@ -43,7 +44,9 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
     await destroy(item.client);
   }
 
-  const store = slot => save?.(slot.generation).catch(() => console.error('Could not store a linked session.'));
+  // The code names the reason. It never includes a phone number or file content.
+  const store = generation => save(generation).then(done => { if (!done) console.error('Linked session not stored. (EMPTY)'); return done; })
+    .catch(e => { console.error(`Could not store a linked session. (${String(e?.code || e?.name).slice(0,40)})`); return false; });
 
   function start(slot) {
     attempts.set(slot.generation,(attempts.get(slot.generation) || 0)+1);
@@ -142,7 +145,15 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
         await db.query("update linked_slots set seen_at=$2 where generation=$1 and state='ready'",[slot.generation,stamp()]);
         item.since=+now();
       }
-      if (save && +now()>item.saveAt) { item.saveAt=+now()+1800000; await store(slot); }
+      // Runs beside the heartbeat, because the first copy of a large account takes a while.
+      if (save && !item.saving && +now()>item.saveAt) {
+        item.saving = store(slot.generation).then(done => {
+          if (done && !item.stored) console.log('Linked session stored.');
+          item.stored = done;
+          item.saveAt = +now()+(done ? 1800000 : 300000);
+          item.saving = null;
+        });
+      }
       item.busy=true;
       try {
         await hooks.flush(slot,async (phone,body) => {
@@ -162,7 +173,8 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
     running.clear();
     await Promise.allSettled(items.map(async ([generation,item]) => {
       await destroy(item.client);
-      if (keep && item.active && !item.failed) await store({ generation });
+      await item.saving;
+      if (save && keep && item.active && !item.failed) await store(generation);
     }));
   } };
 }

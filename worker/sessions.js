@@ -1,76 +1,90 @@
 // Encrypted copies of linked sessions for hosts whose disk is erased on every restart.
+// Real accounts hold large histories, so each browser file is stored alone and only changed files are sent.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import { deserialize, serialize } from 'node:v8';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 
+const pack = promisify(gzip), unpack = promisify(gunzip);
 // The only browser folders WhatsApp Web needs to recognise the linked device again.
 const FOLDERS = ['Default/IndexedDB','Default/Local Storage'];
-const LIMIT = 64*1024*1024;
-const label = generation => Buffer.from('session/'+generation);
+const label = (generation,path) => Buffer.from('session/'+generation+'/'+path);
+const changed = () => Object.assign(Error('Session files changed while they were read'),{ code:'CHANGED' });
 
-async function collect(root,folder,files) {
+async function list(root,folder) {
   const entries = await readdir(join(root,folder)).catch(e => { if (e.code==='ENOENT') return []; throw e; });
+  const files = [];
   for (const name of entries.sort()) {
     const path = folder+'/'+name;
-    // Chrome may remove a temporary file while the folder is being read.
     const info = await lstat(join(root,path)).catch(e => { if (e.code==='ENOENT') return null; throw e; });
-    if (info?.isDirectory()) await collect(root,path,files);
-    else if (info?.isFile() && name!=='LOCK') {
-      const data = await readFile(join(root,path)).catch(e => { if (e.code==='ENOENT') return null; throw e; });
-      if (data) files.push([path,data]);
-    }
+    if (info?.isDirectory()) files.push(...await list(root,path));
+    else if (info?.isFile() && name!=='LOCK') files.push({ path,size:info.size });
   }
+  return files;
 }
 
-export function sessionStore({ db,key,profile }) {
+export function sessionStore({ db,key,profile,limit=400*1024*1024 }) {
   const secret = Buffer.from(key,'hex');
-  const saved = new Map();
+  const all = async root => (await Promise.all(FOLDERS.map(f=>list(root,f)))).flat();
+
+  async function copy(generation) {
+    const root = profile(generation);
+    const files = await all(root);
+    if (!files.length) return false;
+    const size = files.reduce((n,f)=>n+f.size,0);
+    if (size>limit) throw Object.assign(Error('Session is too large'),{ code:'TOO_LARGE_'+Math.round(size/1048576)+'MB' });
+    return db.atomic(async q => {
+      // A session disconnected meanwhile must not come back.
+      if (!(await q("select 1 as ok from linked_slots where generation=$1 and state='ready' for update",[generation])).length) return false;
+      const old = new Map((await q('select path,digest from linked_session_files where generation=$1',[generation])).map(r=>[r.path,r.digest]));
+      for (const { path } of files) {
+        const plain = await readFile(join(root,path)).catch(e => { throw e.code==='ENOENT' ? changed() : e; });
+        const digest = createHash('sha256').update(plain).digest('hex');
+        if (old.get(path)!==digest) {
+          const iv = randomBytes(12);
+          const cipher = createCipheriv('aes-256-gcm',secret,iv);
+          cipher.setAAD(label(generation,path));
+          const body = Buffer.concat([cipher.update(await pack(plain)),cipher.final()]);
+          await q(`insert into linked_session_files(generation,path,digest,data,saved_at) values($1,$2,$3,$4,now())
+            on conflict(generation,path) do update set digest=excluded.digest,data=excluded.data,saved_at=excluded.saved_at`,
+            [generation,path,digest,Buffer.concat([iv,cipher.getAuthTag(),body])]);
+        }
+        old.delete(path);
+      }
+      for (const path of old.keys()) await q('delete from linked_session_files where generation=$1 and path=$2',[generation,path]);
+      // Chrome added or removed a database file during the copy, so the set may not match. Roll back.
+      if ((await all(root)).map(f=>f.path).join('\n')!==files.map(f=>f.path).join('\n')) throw changed();
+      return true;
+    });
+  }
+
   return {
     async save(generation) {
-      const files = [];
-      for (const folder of FOLDERS) await collect(profile(generation),folder,files);
-      if (!files.length) return false;
-      const plain = serialize(files);
-      if (plain.length>LIMIT) throw Error('Session is too large to store');
-      const digest = createHash('sha256').update(plain).digest('hex');
-      if (saved.get(generation)===digest) return false;
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm',secret,iv);
-      cipher.setAAD(label(generation));
-      const body = Buffer.concat([cipher.update(await promisify(gzip)(plain)),cipher.final()]);
-      // A session disconnected meanwhile must not come back.
-      const row = await db.one(`insert into linked_sessions(generation,data,saved_at)
-        select $1,$2,now() where exists(select 1 from linked_slots where generation=$1 and state='ready')
-        on conflict(generation) do update set data=excluded.data,saved_at=excluded.saved_at returning generation`,
-        [generation,Buffer.concat([iv,cipher.getAuthTag(),body]).toString('base64')]);
-      if (row) saved.set(generation,digest);
-      return !!row;
+      for (let attempt=1;;attempt++) {
+        try { return await copy(generation); }
+        catch (e) { if (e.code!=='CHANGED' || attempt===4) throw e; }
+      }
     },
     async restore(generation) {
-      const row = await db.one('select data from linked_sessions where generation=$1',[generation]);
-      if (!row) return false;
-      const bytes = Buffer.from(row.data,'base64');
-      const decipher = createDecipheriv('aes-256-gcm',secret,bytes.subarray(0,12));
-      decipher.setAAD(label(generation));
-      decipher.setAuthTag(bytes.subarray(12,28));
-      const packed = Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]);
       const root = resolve(profile(generation));
-      for (const [path,data] of deserialize(await promisify(gunzip)(packed,{ maxOutputLength:LIMIT*2 }))) {
+      const paths = await db.query('select path from linked_session_files where generation=$1 order by path',[generation]);
+      for (const { path } of paths) {
         const target = resolve(root,path);
         if (!target.startsWith(root+sep)) throw Error('Invalid session file');
+        const row = await db.one('select data from linked_session_files where generation=$1 and path=$2',[generation,path]);
+        const bytes = Buffer.from(row.data);
+        const decipher = createDecipheriv('aes-256-gcm',secret,bytes.subarray(0,12));
+        decipher.setAAD(label(generation,path));
+        decipher.setAuthTag(bytes.subarray(12,28));
+        const packed = Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]);
         await mkdir(dirname(target),{ recursive:true,mode:0o700 });
-        await writeFile(target,data,{ mode:0o600 });
+        await writeFile(target,await unpack(packed),{ mode:0o600 });
       }
-      return true;
+      return paths.length>0;
     },
-    async remove(generation) {
-      saved.delete(generation);
-      await db.query('delete from linked_sessions where generation=$1',[generation]);
-    },
+    remove:generation=>db.query('delete from linked_session_files where generation=$1',[generation]),
     // Sessions disconnected while no worker was running.
-    sweep:()=>db.query("delete from linked_sessions where generation not in (select generation from linked_slots where state='ready')")
+    sweep:()=>db.query("delete from linked_session_files where generation not in (select generation from linked_slots where state='ready')")
   };
 }
