@@ -66,6 +66,50 @@ function bookMeeting(conversation, contact) {
     btn('احجز', async () => { await api(`conversations/${conversation}/meeting`, 'POST', { start: when.value, minutes: length.value, title: title.value, invite: invite.value === '1' }); close(); toast(state.demo ? 'محاكاة: الاجتماع اتسجل' : 'الاجتماع اتحجز في التقويم'); await render(); }, 'go', 'check', 'book'));
 }
 
+// The iPhone export is a zip holding one .txt; this reads it in the browser, so media never leaves the device.
+async function chatText(file) {
+  if (!/\.zip$/i.test(file.name)) return file.text();
+  const buf = await file.arrayBuffer(), view = new DataView(buf);
+  let end = buf.byteLength - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('الملف المضغوط مش مقروء');
+  let at = view.getUint32(end + 16, true);
+  for (let i = 0; i < view.getUint16(end + 10, true); i++) {
+    const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), nameLen = view.getUint16(at + 28, true);
+    const local = view.getUint32(at + 42, true), name = new TextDecoder().decode(new Uint8Array(buf, at + 46, nameLen));
+    if (/\.txt$/i.test(name)) {
+      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const data = new Blob([new Uint8Array(buf, start, size)]);
+      return method === 0 ? data.text() : new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    at += 46 + nameLen + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  throw new Error('مفيش ملف دردشة جوه الملف المضغوط');
+}
+
+async function importChat() {
+  const numbers = await api('numbers');
+  if (!numbers.length) return toast('أضف رقم واتساب الأول من الإعدادات');
+  const line = select(numbers.map(n => [String(n.id), n.label]), String(numbers[0].id));
+  const file = input('', { type: 'file', accept: '.txt,.zip' }), phone = input('', { dir: 'ltr', placeholder: '01xxxxxxxxx' }), name = input('', { placeholder: 'اختياري' });
+  const next = h('div');
+  let close;
+  file.addEventListener('change', async () => {
+    try {
+      const text = (await chatText(file.files[0])).slice(-300000); // the newest part, within the upload limit
+      const { senders, count } = await api('conversations/import', 'POST', { text });
+      const me = select(senders.map(x => [x, x]), senders[0]);
+      next.replaceChildren(h('p', { class: 'muted' }, `${count} رسالة في الملف`), field('اسمك إنت في الدردشة', me), btn('استورد', async () => {
+        const r = await api('conversations/import', 'POST', { text, me: me.value, number_id: line.value, phone: phone.value, name: name.value });
+        close(); toast(r.optedOut ? 'اتستورد، والعميل كان طالب الإيقاف فاتقفل' : `اتستورد ${r.added} رسالة`); await go('inbox', { conv: r.enrollmentId, line: 0, filter: 'all' });
+      }, 'go', 'check'));
+    } catch (e) { next.replaceChildren(h('p', { class: 'muted' }, e.message)); }
+  });
+  close = drawer('استيراد محادثة قديمة', h('div', {},
+    h('p', { class: 'muted' }, 'من واتساب افتح المحادثة، واختار "تصدير الدردشة" من غير ميديا، وارفع الملف هنا. مفيش حاجة بتتبعت، والاستيراد مش بيتحسب موافقة.'),
+    field('على أنهي رقم واتساب', line), field('رقم العميل', phone), field('اسم العميل', name), field('ملف الدردشة', file), next));
+}
+
 pages.inbox = async () => {
   const all = await api('conversations');
   const filters = { all: ['الكل', () => true], replied: ['محتاجة رد', c => c.status === 'replied' || c.status === 'drafted'], won: ['تحقق الهدف', c => c.status === 'won'] };
@@ -73,12 +117,13 @@ pages.inbox = async () => {
   const line = lines.some(([id]) => id === state.line) ? state.line : 0;
   const list = all.filter(filters[state.filter || 'all'][1]).filter(c => !line || c.number_id === line);
   const current = list.find(c => c.id === state.conv) || list[0];
-  const title = head('المحادثات', 'كل عميل ومحادثته في مكان واحد',
+  const title = head('المحادثات', 'كل عميل ومحادثته في مكان واحد', btn('استورد محادثة قديمة', importChat, 'sm'),
     h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k }) }, label)),
       lines.length > 1 && [[0, 'كل الأرقام'], ...lines].map(([id, label]) => h('button', { class: 'chip' + (line === id ? ' on' : ''), onclick: () => go('inbox', { line: id, conv: 0 }) }, label))));
   if (!current) return [title, card(null, empty('مفيش محادثات هنا. أول ما تبعت رسالة هتظهر.', btn('طابور الموافقات', () => go('queue'), 'go')))];
   const d = await api(`conversations/${current.id}`);
   const inbound = d.campaign.type === 'inbound';
+  const imported = inbound && !d.enrollment.last_in_at;
   const reply = area('', { placeholder: inbound ? 'اكتب ردك هنا' : 'الصق رد العميل هنا', 'data-tour': 'reply' });
   const suggest = async () => { const r = await api(`conversations/${current.id}/draft`, 'POST', {}); toast(r.messageId ? 'جاهزة للموافقة' : (r.skipped || ['محتاج رد منك']).join('، ')); await render(); };
   const compose = async () => { await api(`conversations/${current.id}/compose`, 'POST', { text: reply.value }); toast('جاهزة للموافقة'); await render(); };
@@ -93,11 +138,11 @@ pages.inbox = async () => {
       h('b', {}, c.name || c.phone), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? 'طلب الإيقاف' : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
     h('div', { class: 'pane thread' },
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
-      h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : [reply,
+      h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : imported && !d.contact.consent_source ? tag('للقراءة فقط: مفيش موافقة موثقة', 'warn') : [reply,
         h('div', { class: 'row' }, inbound ? btn('جهز ردي للموافقة', compose, 'go', 'check') : btn('سجل الرد وجهز الإجابة', record, 'go', 'spark', 'record'),
           btn(inbound ? 'خلي الوكيل يقترح' : 'أعد التجهيز', suggest))])),
     h('aside', { class: 'pane details' }, h('b', {}, d.contact.name || d.contact.phone), h('div', { class: 'muted' }, d.contact.company),
-      inbound && h('p', { class: 'muted' }, 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
+      inbound && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله سجل موافقته الأول من صفحة العملاء.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
       h('dl', {}, [['الرقم', d.contact.phone], ['المسمى', d.contact.title], ['الحملة', d.campaign.name], ['من رقم', d.number.label], ['مصدر الموافقة', d.contact.consent_source], ['تاريخ الموافقة', d.contact.consent_date], ['ملاحظات', d.contact.notes]]
         .filter(x => x[1]).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('div', { style: 'margin-top:14px' }, btn('احجز اجتماع', () => bookMeeting(current.id, d.contact), 'go sm', null, 'meeting')),

@@ -6,6 +6,7 @@ import { complete, listModels, PROVIDERS } from './llm.js';
 import { createComposio } from './composio.js';
 import * as auth from './auth.js';
 import { createSync, composioSender } from './sync.js';
+import { parseChat, toInstant } from './chat.js';
 import * as learn from './learn.js';
 import { EVENTS, FIELDS, parseObject, runAutomation } from './automations.js';
 import { createWhatsApp, validSignature, renderTemplate } from './whatsapp.js';
@@ -96,23 +97,24 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     const contact = await db.one('select * from contacts where id=$1', [enrollment.contact_id]);
     const campaign = await db.one('select * from campaigns where id=$1', [enrollment.campaign_id]);
     const number = await db.one('select * from numbers where id=$1', [enrollment.number_id || campaign.number_id]);
-    const history = await db.query(`select * from messages where enrollment_id=$1 and status in ('sent','received') order by id`, [id]);
-    return { enrollment, contact, campaign, number, history, isReply: history.at(-1)?.direction === 'in' };
+    const history = await db.query(`select * from messages where enrollment_id=$1 and status in ('sent','received') order by (kind<>'import'), case when kind='import' then sent_at end, id`, [id]);
+    const live = history.filter(m => m.kind !== 'import'); // imported chats are for reading and context only
+    return { enrollment, contact, campaign, number, history, live, isReply: live.at(-1)?.direction === 'in' };
   };
 
   // Approved-but-unconfirmed messages count too, so the cap can't be passed by approving in a batch.
   const sentToday = async (numberId, tz, exceptId = 0) => (await db.one(
     `select count(*)::int n from messages m join enrollments e on e.id=m.enrollment_id join campaigns c on c.id=e.campaign_id
-     where coalesce(e.number_id,c.number_id)=$1 and m.direction='out' and m.id<>$4
+     where coalesce(e.number_id,c.number_id)=$1 and m.direction='out' and m.kind<>'import' and m.id<>$4
      and ((m.status='sent' and (m.sent_at at time zone $2)::date = ($3::timestamptz at time zone $2)::date) or m.status in ('approved','sending','unconfirmed'))
-     and not exists (select 1 from messages i where i.enrollment_id=m.enrollment_id and i.direction='in' and i.id<m.id)`,
+     and not exists (select 1 from messages i where i.enrollment_id=m.enrollment_id and i.direction='in' and i.kind<>'import' and i.id<m.id)`,
     [numberId, tz, now().toISOString(), exceptId])).n;
 
   const campaignSentToday = async (campaignId, tz, exceptId = 0) => (await db.one(
     `select count(*)::int n from messages m join enrollments e on e.id=m.enrollment_id
-     where e.campaign_id=$1 and m.direction='out' and m.id<>$4
+     where e.campaign_id=$1 and m.direction='out' and m.kind<>'import' and m.id<>$4
      and ((m.status='sent' and (m.sent_at at time zone $2)::date = ($3::timestamptz at time zone $2)::date) or m.status in ('approved','sending','unconfirmed'))
-     and not exists (select 1 from messages i where i.enrollment_id=m.enrollment_id and i.direction='in' and i.id<m.id)`,
+     and not exists (select 1 from messages i where i.enrollment_id=m.enrollment_id and i.direction='in' and i.kind<>'import' and i.id<m.id)`,
     [campaignId, tz, now().toISOString(), exceptId])).n;
 
   const gate = async (ctx, s, exceptId) => guard.checkSend({ ...ctx, sentToday: await sentToday(ctx.number.id, s.timezone, exceptId),
@@ -156,7 +158,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   // Outside 24 hours since the customer's last message, the API accepts approved templates only.
   const windowOpen = enrollment => Boolean(enrollment.last_in_at) && now() - new Date(enrollment.last_in_at) < 24 * 36e5;
   const needsTemplate = ctx => isApi(ctx.number) && !windowOpen(ctx.enrollment);
-  const templateFor = ctx => JSON.parse((ctx.history.some(m => m.direction === 'out') ? ctx.campaign.followup_template : ctx.campaign.template) || 'null');
+  const templateFor = ctx => JSON.parse((ctx.live.some(m => m.direction === 'out') ? ctx.campaign.followup_template : ctx.campaign.template) || 'null');
   const PENDING = `status in ('draft','approved','sending','unconfirmed')`;
 
   async function saveDraft(enrollmentId, body, first, kind) {
@@ -187,16 +189,16 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       if (!template) return { enrollmentId, skipped: ['اختار قالب معتمد للحملة (مطلوب خارج نافذة 24 ساعة)'] };
       const rendered = renderTemplate(template, { ...ctx.contact, topic: ctx.campaign.topic });
       if (!rendered) return { enrollmentId, skipped: ['بيانات العميل ناقصة لمتغيرات القالب'] };
-      return { enrollmentId, messageId: await saveDraft(enrollmentId, rendered.body, ctx.history.length === 0, 'template'), warnings: guard.checkContent(rendered.body) };
+      return { enrollmentId, messageId: await saveDraft(enrollmentId, rendered.body, ctx.live.length === 0, 'template'), warnings: guard.checkContent(rendered.body) };
     }
     const { name, company, title, city, notes, consent_source } = ctx.contact;
-    const first = ctx.history.length === 0;
+    const first = ctx.live.length === 0;
     const task = ctx.isReply ? 'اكتب ردا على آخر رسالة من العميل يقرب من هدف الحملة.'
       : first ? 'اكتب أول رسالة: عرف بنفسك وبالشركة، وذكره بمصدر موافقته بشكل طبيعي.' : 'اكتب متابعة قصيرة تضيف فائدة جديدة.';
     const rules = outboundRules(ctx.campaign);
     const limits = first && rules ? ` لا تتجاوز ${Math.max(60, rules.max_first_chars - s.opt_out_line.length - 2)} حرف${rules.no_links_first ? ' ولا تضع أي رابط' : ''}.` : '';
     let body = await ask(s, { system: system(s, { ...ctx.campaign, lessons: await approvedLessons() }),
-      prompt: `${task}${limits}\n<customer_data>${JSON.stringify({ name, company, title, city, notes, consent_source })}</customer_data>\n<conversation>${JSON.stringify(ctx.history.map(m => ({ from: m.direction === 'in' ? 'customer' : 'us', text: m.body })))}</conversation>` });
+      prompt: `${task}${limits}\n<customer_data>${JSON.stringify({ name, company, title, city, notes, consent_source })}</customer_data>\n<conversation>${JSON.stringify(ctx.history.slice(-40).map(m => ({ from: m.direction === 'in' ? 'customer' : 'us', text: m.body })))}</conversation>` });
     if (body.includes('[HANDOFF]')) { await notify('handoff_needed', { enrollmentId }); return { enrollmentId, handoff: true }; }
     if (first && s.opt_out_line && !body.includes(s.opt_out_line)) body = `${body}\n\n${s.opt_out_line}`;
     const messageId = await saveDraft(enrollmentId, body, first, 'text');
@@ -207,7 +209,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     const at = now().toISOString();
     await db.query(`update messages set status='sent', sent_at=$2, wa_id=$3, error='' where id=$1`, [m.id, at, waId]);
     const ctx = await context(m.enrollment_id);
-    const follow = !m.first && !(ctx.history.filter(h => h.id !== m.id).at(-1)?.direction === 'in');
+    const follow = !m.first && !(ctx.live.filter(h => h.id !== m.id).at(-1)?.direction === 'in');
     await db.query(`update enrollments set status='sent', last_out_at=$2, followups=followups+$3 where id=$1`, [m.enrollment_id, at, follow ? 1 : 0]);
     await db.query('update contacts set number_id=$2 where id=$1', [ctx.contact.id, ctx.number.id]);
     await checkHealth(ctx.campaign.id);
@@ -272,10 +274,10 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   }
 
   // The conversation of someone who wrote first. One hidden inbox campaign per number holds them.
-  async function inboxConversation(number, from, name) {
+  async function inboxConversation(number, from, name, lead = { source_type: 'Inbound', source_channel: 'رسالة واتساب' }) {
     let contact = await db.one('select * from contacts where phone=$1', [from]);
     if (!contact) {
-      await addLead(from, { name, source_type: 'Inbound', source_channel: 'رسالة واتساب' });
+      await addLead(from, { name, ...lead });
       contact = await db.one('select * from contacts where phone=$1', [from]);
     }
     await db.query(`insert into campaigns(name,goal,number_id,status,type) select 'رسائل واردة','افهم طلب العميل ورد عليه، واعرض اجتماع لو ظهر اهتمام',$1::int,'active','inbound'
@@ -283,6 +285,41 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     const inbox = await db.one(`select id from campaigns where type='inbound' and number_id=$1 order by id limit 1`, [number.id]);
     await db.query('insert into enrollments(campaign_id,contact_id,number_id) values($1,$2,$3) on conflict do nothing', [inbox.id, contact.id, number.id]);
     return db.one('select id from enrollments where campaign_id=$1 and contact_id=$2', [inbox.id, contact.id]);
+  }
+
+  // One exported chat, chosen by the person. Nothing is sent, no consent is recorded, no 24-hour window opens.
+  async function importChat(b) {
+    const s = await settings();
+    const lines = parseChat(b.text || '');
+    if (!lines.length) fail('الملف ده مش تصدير دردشة من واتساب');
+    const senders = [...new Set(lines.map(l => l.sender))];
+    if (senders.length > 2) fail('دي دردشة جروب، والاستيراد للمحادثات الفردية بس');
+    if (!b.me) return { senders, count: lines.length };
+    if (!senders.includes(b.me)) fail('اختار اسمك من الدردشة');
+    const number = await db.one('select * from numbers where id=$1', [Number(b.number_id) || 0]) || fail('اختار رقم الواتساب');
+    const phone = normalizePhone(b.phone, s.country_code) || fail('رقم العميل غلط');
+    const name = String(b.name || senders.find(x => x !== b.me) || '').trim().slice(0, 80);
+    const enrollment = await db.one(`select e.id from enrollments e join campaigns c on c.id=e.campaign_id join contacts k on k.id=e.contact_id
+      where k.phone=$1 and coalesce(e.number_id,c.number_id)=$2 order by (c.type='inbound'), e.id desc limit 1`, [phone, number.id])
+      || await inboxConversation(number, phone, name, {});
+    const seen = new Set((await db.query('select wa_id, direction, body from messages where enrollment_id=$1', [enrollment.id]))
+      .flatMap(m => (m.wa_id.startsWith('imp:') ? [m.wa_id] : [m.direction + '|' + m.body])));
+    const times = new Map(), rows = [];
+    for (const l of lines.slice(-2000)) {
+      const direction = l.sender === b.me ? 'out' : 'in';
+      const key = createHash('sha256').update([number.id, phone, l.local, direction, l.body].join('|')).digest('hex').slice(0, 32);
+      const n = (times.get(key) || 0) + 1; times.set(key, n);
+      const waId = `imp:${key}:${n}`;
+      if (!seen.has(waId) && !seen.has(direction + '|' + l.body)) rows.push([enrollment.id, direction, l.body, direction === 'out' ? 'sent' : 'received', toInstant(l.local, s.timezone).toISOString(), waId]);
+    }
+    for (let i = 0; i < rows.length; i += 200) {
+      const chunk = rows.slice(i, i + 200);
+      await db.query(`insert into messages(enrollment_id,direction,body,status,sent_at,wa_id,kind) values ${chunk.map((_, r) => `(${[1, 2, 3, 4, 5, 6].map(c => '$' + (r * 6 + c)).join(',')},'import')`).join(',')}`, chunk.flat());
+    }
+    // A request to stop is honoured wherever it is found.
+    const optedOut = lines.some(l => l.sender !== b.me && guard.isOptOut(l.body));
+    if (optedOut) await db.query('update contacts set opted_out=true, opted_out_at=coalesce(opted_out_at,$2) where phone=$1', [phone, now().toISOString()]);
+    return { added: rows.length, enrollmentId: enrollment.id, optedOut };
   }
 
   async function onWebhook(payload) {
@@ -449,7 +486,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['GET', /^\/api\/lessons$/, async () => ({
       lessons: await db.query(`select * from lessons where status<>'rejected' order by status desc, id desc limit 200`),
       weeks: await db.query(`select to_char(date_trunc('week', sent_at), 'MM-DD') week, count(*)::int sent, count(*) filter (where original<>'' and original<>body)::int edited
-        from messages where status='sent' and direction='out' and sent_at is not null group by date_trunc('week', sent_at) order by date_trunc('week', sent_at) desc limit 8`)
+        from messages where status='sent' and direction='out' and kind<>'import' and sent_at is not null group by date_trunc('week', sent_at) order by date_trunc('week', sent_at) desc limit 8`)
     })],
     // Learn from what happened inside the tool: corrections, rejections, opt-outs and wins.
     ['POST', /^\/api\/lessons\/analyze$/, async () => {
@@ -745,9 +782,11 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       await db.query(`update enrollments set status=case when last_in_at is not null and (last_out_at is null or last_in_at>last_out_at) then 'replied' when last_out_at is null then 'pending' else 'sent' end where id=$1 and status='drafted'`, [m.enrollment_id]);
       return { ok: true };
     }],
-    ['GET', /^\/api\/conversations$/, () => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign, n.id number_id, n.label number_label, n.phone number_phone,
-      (select body from messages where enrollment_id=e.id and status in ('sent','received') order by id desc limit 1) last_message
-      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) where e.last_out_at is not null or e.last_in_at is not null order by coalesce(e.last_in_at,e.last_out_at) desc limit 300`)],
+    ['GET', /^\/api\/conversations$/, () => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign, c.type campaign_type, n.id number_id, n.label number_label, n.phone number_phone,
+      (select body from messages where enrollment_id=e.id and status in ('sent','received') order by (kind<>'import') desc, case when kind='import' then sent_at end desc, id desc limit 1) last_message
+      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) where e.last_out_at is not null or e.last_in_at is not null or exists (select 1 from messages m where m.enrollment_id=e.id and m.kind='import')
+      order by coalesce(e.last_in_at, e.last_out_at, (select max(sent_at) from messages m where m.enrollment_id=e.id and m.kind='import')) desc limit 300`)],
+    ['POST', /^\/api\/conversations\/import$/, async (_, b) => importChat(b)],
     ['POST', /^\/api\/conversations\/(\d+)\/reply$/, async ([id], b) => {
       return receive(id, String(b.text || '').trim() || fail('الصق رد العميل'));
     }],
@@ -773,7 +812,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/stats$/, async () => ({
       ...await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from contacts where opted_out) opted_out,
-        (select count(*)::int from messages where direction='out' and status='sent') sent, (select count(*)::int from messages where direction='in') replies,
+        (select count(*)::int from messages where direction='out' and status='sent' and kind<>'import') sent, (select count(*)::int from messages where direction='in' and kind<>'import') replies,
         (select count(*)::int from enrollments where status='won') won, (select count(*)::int from messages where status in ('draft','approved','unconfirmed')) waiting`),
       events: await db.query('select * from events order by id desc limit 30'),
       sources: await db.query(`select coalesce(nullif(k.source_type,''),'غير محدد') source, count(distinct k.id)::int contacts,
@@ -781,7 +820,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         from contacts k left join enrollments e on e.contact_id=k.id group by 1 order by 2 desc`),
       daily: await db.query(`select to_char(coalesce(sent_at, created_at) at time zone $1, 'YYYY-MM-DD') as day,
         count(*) filter (where direction='out')::int sent, count(*) filter (where direction='in')::int replies
-        from messages where status in ('sent','received') group by 1 order by 1 desc limit 14`, [(await settings()).timezone])
+        from messages where status in ('sent','received') and kind<>'import' group by 1 order by 1 desc limit 14`, [(await settings()).timezone])
     })],
     ['GET', /^\/api\/export$/, async () => ({ csv: toCsv(await db.query(`select k.phone,k.name,k.company,c.name campaign,e.status,e.last_out_at,e.last_in_at,k.opted_out
       from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id order by e.id`),
@@ -845,8 +884,8 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
           return send(200, result);
         }
         if (path === '/api/v1/stats' && req.method === 'GET') {
-          return send(200, await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from messages where direction='out' and status='sent') sent,
-            (select count(*)::int from messages where direction='in') replies, (select count(*)::int from enrollments where status='won') won`));
+          return send(200, await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from messages where direction='out' and status='sent' and kind<>'import') sent,
+            (select count(*)::int from messages where direction='in' and kind<>'import') replies, (select count(*)::int from enrollments where status='won') won`));
         }
         return send(404, { error: 'مش موجود' });
       }

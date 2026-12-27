@@ -200,6 +200,7 @@ async function demoApi(path, method, body) {
     return { ok: true };
   }
   if (root === 'conversations') {
+    if (rawId === 'import') throw new Error('الاستيراد شغال في التشغيل الحقيقي بس');
     if (!rawId) return db.enrollments.filter(e => msgs(e.id).length).map(conversation);
     const e = by('enrollments', id), c = by('contacts', e.contact_id);
     if (action === 'meeting') { if (!body.start) throw new Error('اختار اليوم والساعة'); c.stage = 'اجتماع'; log('meeting_booked'); return { ok: true }; }
