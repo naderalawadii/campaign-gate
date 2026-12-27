@@ -63,7 +63,7 @@ textarea{min-height:92px;resize:vertical;line-height:1.7}
 .conv span.tag{display:inline-flex;color:var(--ink);margin-top:4px}.conv span.tag.ok{color:var(--hi-text)}
 .empty{text-align:center;padding:48px 16px;color:var(--muted)}.empty .btn{margin-top:14px}
 
-.steps{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}.steps div{flex:1;min-width:120px;border-top:3px solid var(--panel2);padding-top:6px;color:var(--muted);font-size:13px}.steps div.on{border-color:var(--mint);color:var(--ink);font-weight:600}
+.steps{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}.steps button{border:0;background:none;text-align:start;font:inherit;cursor:pointer;min-height:44px;flex:1;min-width:120px;border-top:3px solid var(--panel2);padding-top:6px;color:var(--muted);font-size:13px}.steps button:disabled{cursor:default}.steps button[aria-current]{color:var(--mint)}.steps button.on{border-color:var(--mint);color:var(--ink);font-weight:600}
 .wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th{color:var(--muted);font-weight:500;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:9px 10px;text-align:start}
 .drop{display:block;border:2px dashed var(--line);border-radius:16px;padding:28px;text-align:center;cursor:pointer}.drop.over{border-color:var(--mint);background:var(--hi)}.drop input{display:none}
 
@@ -333,3 +333,8 @@ body.modal-open{overflow:hidden}
  .login .login-modes{gap:6px}
 }
 .person{display:flex;align-items:center;gap:10px;min-width:0}.person .face,.person .avatar,.mobile-thread-top .face,.mobile-thread-top .avatar{width:36px;height:36px;flex:none}.conv span.person{display:flex;color:var(--ink);font-size:inherit}.conv .person b{overflow:hidden;text-overflow:ellipsis}
+
+.lead-sources{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}.lead-sources .tile{text-align:start}
+.map-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,2fr);gap:10px;align-items:center;margin-bottom:8px}
+.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.check input{width:20px;height:20px;flex:none}
+summary{cursor:pointer;font-weight:600;min-height:32px}

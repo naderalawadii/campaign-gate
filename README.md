@@ -44,7 +44,7 @@
 - لوحة قرار حية، وصندوق محادثات، وموافقات، وحملات.
 - ليدز بمصادرها (Organic وإعلانات وInbound وOutbound)، ورفع CSV أو إضافة يدوية.
 - معرفة تفصيلية باختيارات وكروت، أو "املا من نص".
-- ربط الأدوات عن طريق Composio، ومعاه: استيراد من HubSpot وGoogle Sheets، وإرسال اللي ردوا لـ HubSpot، وتنبيه Slack، وحجز اجتماع في Google Calendar، وإرسال WhatsApp من الرقم المربوط.
+- ربط الأدوات عن طريق Composio، ومعاه: استيراد ليدز من HubSpot وSalesforce وZoho وPipedrive وOdoo وAttio وClose وAirtable وGoogle Sheets بمطابقة أعمدة، وإرسال اللي ردوا لـ HubSpot، وتنبيه Slack، وحجز اجتماع في Google Calendar، وإرسال WhatsApp من الرقم المربوط.
 - ربط رقم WhatsApp Business بـ QR من خلال Meta Embedded Signup (محتاج App ID وConfiguration ID ودومين HTTPS، والخاصية لسه beta عند Meta).
 - التعلم: دروس من تعديلاتك ومحادثاتك وتصدير شات WhatsApp وGmail وHubSpot وSheets، ومفيش درس بيتطبق من غير اعتمادك. الموديل نفسه مش بيتدرب.
 - بروفايل كامل لكل عضو.

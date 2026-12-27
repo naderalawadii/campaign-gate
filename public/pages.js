@@ -196,7 +196,7 @@ pages.campaigns = async () => {
       c.pause_reason && h('div', {}, tag(caption('الحماية وقفتها: ') + c.pause_reason, 'warn')),
       h('div', { class: 'grid', style: 'margin:12px 0' }, [[caption('منضمين'), c.enrolled], [caption('اتواصلنا'), c.contacted], [caption('ردوا'), c.replied], [caption('حققوا الهدف'), c.won]].map(([k, v]) => h('div', { class: 'kpi' }, h('span', {}, k), h('b', {}, String(v))))),
       h('div', { class: 'row' },
-        btn(caption('الإعداد والاستراتيجية'), () => go('campaigns', { wizard: 3, campaign: c.id })),
+        btn(tr('تعديل الحملة', 'Edit campaign'), () => go('campaigns', { wizard: c.enrolled ? 4 : 2, campaign: c.id, segment: '' })),
         btn(caption('جهز 5 مسودات'), () => draftBatch(c.id), 'go', 'spark'),
         c.status === 'active' && btn(caption('إيقاف'), async () => { await api(`campaigns/${c.id}/status`, 'POST', { status: 'paused' }); await render(); })))))
       : card(null, empty('لسه مفيش حملات. ابدأ بأول واحدة.', btn(caption('حملة جديدة'), () => go('campaigns', { wizard: 1 }), 'go')))];
@@ -209,55 +209,128 @@ async function draftBatch(id) {
   if (ready) await go('queue');
 }
 
+// The target customer is kept as readable lines, so the agent and the person see the same thing.
+const TARGET = [['المسمى الوظيفي', 'many', ['صاحب شركة', 'مدير عام', 'مدير مبيعات', 'مدير تسويق', 'مدير عمليات', 'مدير موارد بشرية', 'مدير مشتريات']],
+  ['المجال', 'many', ['تعليم', 'برمجيات SaaS', 'عقارات', 'طبي', 'تجارة إلكترونية', 'تصنيع', 'مقاولات', 'خدمات مهنية', 'تسويق وإعلان', 'سياحة', 'مالي', 'لوجستيات', 'تجزئة', 'مطاعم']], ['حجم الشركة', 'many', ['1-10', '11-50', '51-200', '201-500', 'أكتر من 500']],
+  ['المدن', 'many', ['القاهرة', 'الجيزة', 'الإسكندرية', 'الرياض', 'جدة', 'دبي']],
+  ['مشكلته أو احتياجه', 'area'], ['مش مناسب لينا', 'text'], ['تفاصيل تانية', 'area']];
+function readTarget(text) {
+  const data = {}, rest = [];
+  for (const line of String(text || '').split('\n')) {
+    const q = TARGET.find(([label]) => line.startsWith(label + ': '));
+    if (!q) { if (line.trim()) rest.push(line); continue; }
+    const value = line.slice(q[0].length + 2);
+    data[q[0]] = q[1] === 'many' ? value.split('، ').filter(Boolean) : value;
+  }
+  if (rest.length) data['تفاصيل تانية'] = [data['تفاصيل تانية'], ...rest].filter(Boolean).join(' ');
+  return data;
+}
+const writeTarget = data => TARGET.map(([label]) => [label, [].concat(data[label] || []).join('، ').replace(/\s*\n\s*/g, ' ').trim()]).filter(x => x[1]).map(x => x.join(': ')).join('\n');
+
+function targetForm(c, settings) {
+  const data = readTarget(c?.audience);
+  const seen = h('p', { class: 'muted', style: 'white-space:pre-line' });
+  const paint = () => { seen.textContent = writeTarget(data) || (settings.audience ? tr('هيستخدم وصف العميل من صفحة المعرفة: ', 'Will use the description from Knowledge: ') + settings.audience : tr('لسه ما وصفتش العميل. اختار من فوق.', 'Not described yet. Choose from the options above.')); };
+  const node = h('div', { class: 'item', 'data-tour': 'target' }, h('b', {}, tr('مين العميل المستهدف؟', 'Who is the target customer?')),
+    h('p', { class: 'muted' }, tr('الوصف ده بيساعد الوكيل يكتب رسالة تناسب العميل. اختيار الناس نفسهم في خطوة «العملاء». اختار بضغطة، أو اكتب واضغط Enter.', 'This helps the agent write a message that fits. You choose the actual people in the Leads step. Tap an option, or type and press Enter.')),
+    h('div', { class: 'fields' }, TARGET.map(q => question(q, data))),
+    h('b', {}, tr('الوكيل هيشوف:', 'The agent will see:')), seen);
+  for (const e of ['click', 'input', 'keydown']) node.addEventListener(e, () => setTimeout(paint));
+  paint();
+  // A name typed without pressing Enter must not be lost.
+  const flush = () => node.querySelectorAll('.choices input').forEach(el => { if (el.value.trim()) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
+  return { node, read: () => { flush(); return writeTarget(data); } };
+}
+
 async function wizard(list, numbers) {
-  const step = state.wizard, c = list.find(x => x.id === state.campaign);
-  const frame = (...kids) => [head(c ? c.name : caption('حملة جديدة'), caption('أربع خطوات'), btn(caption('رجوع للحملات'), () => go('campaigns', { wizard: 0 }))),
-    h('div', { class: 'steps' }, [caption('الأساسيات'), caption('العملاء'), caption('الاستراتيجية'), caption('المراجعة والإطلاق')].map((s, i) => h('div', { class: i + 1 <= step ? 'on' : '' }, `${i + 1}. ${s}`))), kids];
+  const c = list.find(x => x.id === state.campaign), step = c ? state.wizard : 1;
+  let save = async () => {};
+  // Moving to any step keeps what was typed in this one.
+  const move = async to => { await save(); await go('campaigns', { wizard: to }); };
+  const names = [caption('الأساسيات'), caption('العملاء'), caption('الاستراتيجية'), caption('المراجعة والإطلاق')];
+  const frame = (...kids) => [head(c ? c.name : caption('حملة جديدة'), c ? tr('اضغط على أي خطوة ترجع لها وتعدل. شغلك بيتحفظ وإنت بتتنقل.', 'Press any step to go back and edit. Your work is saved as you move.') : caption('أربع خطوات'),
+    btn(caption('رجوع للحملات'), async () => { if (c) await save(); await go('campaigns', { wizard: 0 }); })),
+    h('div', { class: 'steps' }, names.map((s, i) => h('button', { type: 'button', class: i + 1 <= step ? 'on' : '', 'aria-current': i + 1 === step ? 'step' : null, disabled: !c && i > 0, onclick: () => i + 1 !== step && move(i + 1).catch(() => {}) }, `${i + 1}. ${s}`))), kids];
+  const nav = (...next) => h('div', { class: 'row', style: 'margin-top:14px;justify-content:space-between' }, step > 1 ? btn(caption('السابق'), () => move(step - 1), '', null, 'wizard-back') : h('span'), h('div', { class: 'row' }, next));
+
   if (step === 1) {
     if (!numbers.length) return frame(card(null, empty(caption('أضف رقم إرسال الأول'), btn(caption('الإعدادات'), () => go('settings', { wizard: 0 }), 'go'))));
-    const name = input(), goal = select(['حجز اجتماع', 'تأهيل عميل', 'متابعة عرض سعر', 'دعوة لفعالية', 'إعادة تنشيط عميل'].map(g => [g, g])), aud = input();
-    const picked = new Set([numbers[0].id]);
+    const goals = ['حجز اجتماع', 'تأهيل عميل', 'متابعة عرض سعر', 'دعوة لفعالية', 'إعادة تنشيط عميل'];
+    if (c && !goals.includes(c.goal)) goals.unshift(c.goal);
+    const name = input(c?.name, { placeholder: tr('مثال: متابعة عملاء يناير', 'Example: January follow-up') }), goal = select(goals.map(g => [g, g]), c?.goal || goals[0]);
+    const target = targetForm(c, await api('settings'));
+    const saved = c ? JSON.parse(c.number_ids || '[]') : [];
+    const picked = new Set(c ? (saved.length ? saved : [c.number_id]) : [numbers[0].id]);
     const num = h('div', { class: 'chips' }, numbers.map(n => h('button', { type: 'button', class: 'chip' + (picked.has(n.id) ? ' on' : ''),
       onclick: e => { picked.has(n.id) ? picked.delete(n.id) : picked.add(n.id); e.currentTarget.classList.toggle('on'); } }, `${n.label} (${n.daily_cap} في اليوم${n.provider !== 'manual' ? caption('، مباشر') : ''})`)));
-    const type = select([['outbound', 'Outbound: إحنا بنبدأ المحادثة، بشروط'], ['warm', 'متابعة عملاء حاليين أو مهتمين']]);
-    return frame(card(caption('الأساسيات'), field(caption('اسم الحملة'), name), field(caption('نوع الحملة'), type),
-      h('p', { class: 'muted' }, 'النوعين محتاجين موافقة موثقة من العميل. الـ Outbound عليه شروط إضافية تحددها في الخطوة الجاية.'), field(caption('الهدف'), goal), field(caption('العميل المستهدف'), aud), field('أرقام الإرسال (العملاء بيتوزعوا عليها، وكل عميل بيفضل على رقمه)', num),
-      btn(caption('التالي'), async () => { const made = await api('campaigns', 'POST', { name: name.value, type: type.value, goal: goal.value, audience: aud.value, number_ids: [...picked] }); await go('campaigns', { wizard: 2, campaign: made.id }); }, 'go', null, 'wizard-next')));
+    const type = select([['warm', 'متابعة عملاء حاليين أو مهتمين'], ['outbound', 'Outbound: إحنا بنبدأ المحادثة، بشروط']], c?.type || 'warm');
+    if (c?.contacted) type.disabled = true;
+    const body = () => ({ name: name.value, type: type.value, goal: goal.value, audience: target.read(), number_ids: [...picked] });
+    save = () => api(`campaigns/${c.id}`, 'PUT', body());
+    return frame(card(caption('الأساسيات'), field(caption('اسم الحملة'), name), h('div', { class: 'fields' }, field(caption('الهدف'), goal), field(caption('نوع الحملة'), type)),
+      h('p', { class: 'muted' }, c?.contacted ? tr('الحملة بدأت تتواصل، فنوعها ثابت.', 'This campaign has started, so its type is fixed.') : 'النوعين محتاجين موافقة موثقة من العميل. الـ Outbound عليه شروط إضافية تحددها في الخطوة الجاية.'),
+      target.node, h('div', { style: 'margin-top:14px' }, field('أرقام الإرسال (العملاء بيتوزعوا عليها، وكل عميل بيفضل على رقمه)', num)),
+      nav(btn(c ? caption('حفظ والتالي') : caption('التالي'), async () => { if (c) return move(2); const made = await api('campaigns', 'POST', body()); await go('campaigns', { wizard: 2, campaign: made.id }); }, 'go', null, 'wizard-next'))));
   }
+
   if (step === 2) {
-    const contacts = await api('contacts');
-    const ok = contacts.filter(x => !x.opted_out && x.consent_source && x.consent_date);
-    const seg = select([['', `كل المؤهلين (${ok.length})`], ...[...new Set(ok.map(x => x.segment).filter(Boolean))].map(s => [s, `${s} (${ok.filter(x => x.segment === s).length})`])]);
-    const form = c.type === 'outbound' ? conditionsForm(c) : null;
-    const count = h('p', { class: 'muted' }, '');
-    const save = async () => { if (form) await api(`campaigns/${c.id}`, 'PUT', { conditions: form.read(), max_followups: form.followups.value }); };
-    return frame(card(form ? caption('شروط الـ Outbound والعملاء') : caption('العملاء'), h('p', { class: 'muted' }, `المؤهلين ${ok.length} من ${contacts.length}. اللي من غير موافقة موثقة مش بيدخل أي حملة.`),
-      form && form.node, field(caption('الشريحة'), seg), count,
+    const a = await api(`campaigns/${c.id}/audience`);
+    const seg = select([['', tr(`كل المؤهلين (${a.eligible})`, `All eligible (${a.eligible})`)], ...a.segments.map(s => [s.name, `${s.name} (${s.count})`])], a.segments.some(s => s.name === state.segment) ? state.segment : '');
+    seg.addEventListener('change', () => { state.segment = seg.value; });
+    const form = c.type === 'outbound' ? conditionsForm(c) : null, count = h('p', { class: 'muted' });
+    save = async () => { if (form) await api(`campaigns/${c.id}`, 'PUT', { conditions: form.read(), max_followups: form.followups.value }); };
+    const why = [[a.noConsent, tr('من غير موافقة موثقة', 'without recorded consent')], [a.weakConsent, tr('موافقتهم أقدم من 90 يوم أو من غير نص (مطلوب للرقم المربوط بالـ QR)', 'consent older than 90 days or without its text (needed for a QR number)')], [a.optedOut, tr('طلبوا الإيقاف', 'opted out')]].filter(x => x[0]);
+    const enroll = async () => { await save(); const r = await api(`campaigns/${c.id}/enroll`, 'POST', { segment: seg.value }); toast(`اتضم ${r.added}${r.excluded ? '، واستبعدت الشروط ' + r.excluded : ''}${r.otherNumber ? caption('، ومرتبطين برقم تاني ') + r.otherNumber : ''}`); return r; };
+    const remove = async body => { const r = await api(`campaigns/${c.id}/remove`, 'POST', body); toast(tr(`خرج ${r.removed} من الحملة${r.kept ? `، و${r.kept} اتواصلنا معاهم فعلًا` : ''}`, `${r.removed} removed${r.kept ? `, ${r.kept} already contacted` : ''}`)); await save(); await render(); };
+    const importer = h('details', { class: 'item', open: !a.eligible || Boolean(state.leadOpen) }, h('summary', {}, tr('هات ليدز جديدة من CRM أو Google Sheets أو ملف', 'Get new leads from a CRM, Google Sheets or a file')),
+      leadImport({ segment: c.name, done: async (r, segment) => { await save(); await go('campaigns', { wizard: 2, segment, leadOpen: false }); } }));
+    importer.addEventListener('toggle', () => { state.leadOpen = importer.open; });
+    return frame(h('div', { class: 'stack' }, card(tr('مين يدخل الحملة دي؟', 'Who joins this campaign?'),
+      h('p', {}, tr(`${a.eligible} مؤهلين للتواصل من ${a.total} عميل.`, `${a.eligible} of ${a.total} leads can be contacted.`)),
+      why.length ? h('p', { class: 'muted' }, tr('مش هيدخلوا: ', 'Left out: ') + why.map(([n, t]) => `${n} ${t}`).join('، ')) : null,
+      importer, form && form.node,
+      field(caption('الشريحة'), seg), count,
       h('div', { class: 'row' },
         form && btn(caption('احسب المطابقين'), async () => { const r = await api(`campaigns/${c.id}/match`, 'POST', { segment: seg.value, conditions: form.read() }); count.textContent = `مطابق للشروط: ${r.eligible}، ومستبعد: ${r.excluded}`; }, '', 'users', 'match'),
-        btn(caption('ضم العملاء والتالي'), async () => { await save(); const r = await api(`campaigns/${c.id}/enroll`, 'POST', { segment: seg.value }); toast(`اتضم ${r.added}${r.excluded ? '، واستبعدت الشروط ' + r.excluded : ''}${r.otherNumber ? caption('، ومرتبطين برقم تاني ') + r.otherNumber : ''}`); await go('campaigns', { wizard: 3 }); }, 'go', null, 'wizard-next'),
-        btn(caption('ارفع عملاء'), () => go('contacts', { wizard: 0 })))));
+        a.eligible > 0 && btn(tr('ضم العملاء دول', 'Add these leads'), async () => { await enroll(); await render(); }, a.people.length ? '' : 'go', 'plus', 'enroll'))),
+      card(tr(`المنضمين للحملة (${c.enrolled})`, `In this campaign (${c.enrolled})`),
+        a.people.length ? [h('div', { class: 'wrap', style: 'max-height:320px;overflow:auto' }, a.people.slice(0, 100).map(p => h('div', { class: 'list-row' }, h('b', {}, p.name || h('span', { dir: 'ltr' }, p.phone)), h('span', { class: 'muted' }, p.company), tag(STATUS[p.status] || p.status),
+            !p.started && btn(tr('شيله', 'Remove'), () => remove({ ids: [p.id] }), 'sm')))),
+          a.people.length > 100 && h('p', { class: 'muted' }, tr('ظاهر آخر 100.', 'Showing the latest 100.')),
+          a.people.some(p => !p.started) && btn(tr('شيل كل اللي لسه ما اتبعتلهمش', 'Remove everyone not contacted yet'), () => remove({ all: true }), 'sm')]
+          : h('p', { class: 'muted' }, tr('لسه محدش انضم.', 'No one has joined yet.')),
+        nav(btn(caption('حفظ والتالي'), async () => { if (!a.people.length && a.eligible) await enroll(); await move(3); }, 'go', null, 'wizard-next')))));
   }
+
   if (step === 3) {
     const strategy = area(c.strategy, { rows: 12 }), ins = area(c.instructions), ask = input('', { placeholder: 'مثال: خليها أقصر وركز على تكلفة الفرصة' });
     const linked = numbers.find(n => ['cloud', 'composio'].includes(n.provider) && JSON.parse(c.number_ids || '[]').concat(c.number_id).includes(n.id));
-    const templates = linked ? await templatePicker(c, linked.id) : null;
+    // Meta being unreachable must not lock the person out of this step.
+    const templates = linked ? await templatePicker(c, linked.id).catch(() => null) : null;
+    save = async () => { await api(`campaigns/${c.id}`, 'PUT', { strategy: strategy.value, instructions: ins.value }); if (templates) await templates.save(); };
     const suggest = async () => { strategy.value = (await api(`campaigns/${c.id}/suggest`, 'POST', { request: ask.value })).suggestion; toast(caption('راجع الاقتراح وعدله')); };
     return frame(h('div', { class: 'two', style: 'margin:0' },
       card(caption('استراتيجية الحملة'), field(caption('الاستراتيجية'), strategy), field(caption('تعليمات خاصة بالحملة'), ins), templates && templates.node,
-        btn(caption('حفظ والتالي'), async () => { await api(`campaigns/${c.id}`, 'PUT', { strategy: strategy.value, instructions: ins.value }); if (templates) await templates.save(); await go('campaigns', { wizard: 4 }); }, 'go', null, 'wizard-next')),
+        nav(btn(caption('حفظ والتالي'), () => move(4), 'go', null, 'wizard-next'))),
       card(caption('اطلب من الوكيل'), h('p', { class: 'muted' }, 'يقترح أو يعدل الاستراتيجية حسب كلامك، وإنت اللي بتعتمدها.'), field(caption('طلبك'), ask), btn(caption('اقترح'), suggest, '', 'spark', 'suggest'))));
   }
+
   const ids = JSON.parse(c.number_ids || '[]'), used = numbers.filter(x => (ids.length ? ids : [c.number_id]).includes(x.id));
   const r = rulesOf(c), outbound = c.type === 'outbound';
-  const review = outbound ? [[caption('النوع'), 'Outbound'], [caption('الاستهداف'), [r.cities, r.titles, r.sources].filter(Boolean).join(' | ') || caption('كل المؤهلين')], [caption('عمر الموافقة'), `${r.consent_max_days} يوم كحد أقصى`],
-    [caption('أيام الإرسال'), r.days.map(d => DAYS[d]).join('، ')], [caption('حد الحملة'), `${r.daily_limit} محادثة جديدة في اليوم`], [caption('أول رسالة'), `${r.max_first_chars} حرف كحد أقصى${r.no_links_first ? caption('، من غير روابط') : ''}`]] : [[caption('النوع'), caption('متابعة مهتمين')]];
+  const review = outbound ? [[caption('الاستهداف'), [r.cities, r.titles, r.sources].filter(Boolean).join(' | ') || caption('كل المؤهلين'), 2], [caption('عمر الموافقة'), `${r.consent_max_days} يوم كحد أقصى`, 2],
+    [caption('أيام الإرسال'), r.days.map(d => DAYS[d]).join('، '), 2], [caption('حد الحملة'), `${r.daily_limit} محادثة جديدة في اليوم`, 2], [caption('أول رسالة'), `${r.max_first_chars} حرف كحد أقصى${r.no_links_first ? caption('، من غير روابط') : ''}`, 2]] : [];
+  const missing = [!c.enrolled && [tr('مفيش عملاء في الحملة', 'No leads in this campaign'), 2], !c.strategy.trim() && [tr('الاستراتيجية فاضية، والوكيل هيعتمد على المعرفة بس', 'No strategy yet, so the agent relies on Knowledge only'), 3],
+    used.some(n => ['cloud', 'composio'].includes(n.provider)) && !c.template && [tr('الرقم الرسمي محتاج قالب معتمد لأول رسالة', 'The official number needs an approved template for the first message'), 3],
+    used.some(n => n.paused) && [tr('فيه رقم إرسال موقوف', 'A sending number is paused'), 1]].filter(Boolean);
+  const edit = to => btn(caption('تعديل'), () => move(to), 'sm');
   return frame(card(caption('المراجعة والإطلاق'),
-    [[caption('الهدف'), c.goal], ...review, [caption('العملاء المنضمين'), c.enrolled], [caption('أرقام الإرسال'), used.map(n => `${n.label} (${n.daily_cap} في اليوم، ${n.provider !== 'manual' ? caption('إرسال مباشر') : caption('يدوي')})`).join('، ')], [caption('المتابعات'), `${c.max_followups} كحد أقصى، وبينهم 3 أيام`], [caption('ساعات التواصل'), outbound ? `من ${r.from_hour} إلى ${r.to_hour}` : caption('من 10 صباحًا إلى 9 مساءً')], [caption('الموافقة'), used.every(n => n.provider !== 'manual') ? 'كل رسالة بتوافق عليها، وبتتبعت فورًا' : 'كل رسالة بتوافق عليها؛ الأرقام اليدوية بتبعت منها بنفسك']]
-      .map(([k, v]) => h('div', { class: 'list-row' }, h('span', { class: 'muted', style: 'min-width:130px' }, k), String(v))),
-    h('div', { class: 'row', style: 'margin-top:14px' },
-      btn(caption('فعل وجهز أول 5 مسودات'), async () => { await api(`campaigns/${c.id}/status`, 'POST', { status: 'active' }); state.wizard = 0; await draftBatch(c.id); if (state.page === 'campaigns') await render(); }, 'go', 'play', 'launch'),
-      btn(caption('رجوع'), () => go('campaigns', { wizard: 3 })))));
+    missing.map(([t, to]) => h('div', { class: 'list-row' }, tag(tr('راجع', 'Check'), 'warn'), h('b', {}, t), edit(to))),
+    [[caption('الهدف'), c.goal, 1], [caption('النوع'), outbound ? 'Outbound' : caption('متابعة مهتمين'), 1], [caption('العميل المستهدف'), c.audience || tr('من صفحة المعرفة', 'From Knowledge'), 1], [caption('أرقام الإرسال'), used.map(n => `${n.label} (${n.daily_cap} في اليوم، ${n.provider !== 'manual' ? caption('إرسال مباشر') : caption('يدوي')})`).join('، '), 1],
+      [caption('العملاء المنضمين'), c.enrolled, 2], ...review, [caption('الاستراتيجية'), c.strategy ? c.strategy.slice(0, 160) + (c.strategy.length > 160 ? '…' : '') : '-', 3],
+      [caption('المتابعات'), `${c.max_followups} كحد أقصى، وبينهم 3 أيام`], [caption('ساعات التواصل'), outbound ? `من ${r.from_hour} إلى ${r.to_hour}` : caption('من 10 صباحًا إلى 9 مساءً')], [caption('الموافقة'), used.every(n => n.provider !== 'manual') ? 'كل رسالة بتوافق عليها، وبتتبعت فورًا' : 'كل رسالة بتوافق عليها؛ الأرقام اليدوية بتبعت منها بنفسك']]
+      .map(([k, v, to]) => h('div', { class: 'list-row' }, h('span', { class: 'muted', style: 'min-width:130px' }, k), h('span', { style: 'flex:1;min-width:0;white-space:pre-line' }, String(v)), to && edit(to))),
+    nav(c.enrolled ? btn(c.status === 'active' ? caption('جهز 5 مسودات') : caption('فعل وجهز أول 5 مسودات'), async () => { if (c.status !== 'active') await api(`campaigns/${c.id}/status`, 'POST', { status: 'active' }); state.wizard = 0; await draftBatch(c.id); if (state.page === 'campaigns') await render(); }, 'go', 'play', 'launch')
+      : btn(tr('ضم عملاء الأول', 'Add leads first'), () => move(2), 'go'))));
 }
 
 pages.protection = async () => {

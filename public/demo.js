@@ -108,6 +108,22 @@ async function demoApi(path, method, body) {
   if (root === 'profiles') return clone([{ id: 0, name: db.profile.name, email: db.profile.email, roleName: 'مالك', profile: db.myProfile, stats: { sent: db.messages.filter(m => m.status === 'sent').length, replied: 2, won: 1 } },
     ...db.team.filter(m => m.active).map((m, i) => ({ ...m, roleName: ROLE_NAMES[m.role], profile: m.profile || {}, stats: { sent: 12 - i * 5, replied: 4 - i * 2, won: 1 - i } }))]);
   if (root === 'signup') return {};
+  if (root === 'sync' && rawId === 'leads') {
+    const rows = [['سلمى فؤاد', '201000000801', 'شركة المدار', 'مدير مبيعات', 'القاهرة', 'New'], ['مروان سامي', '201000000802', 'شركة الرواد', 'مدير تسويق', 'الجيزة', 'New'], ['ليلى حسن', '201000000803', 'شركة النخبة', 'صاحب شركة', 'القاهرة', 'Qualified']];
+    const columns = ['Full name', 'Mobile', 'Company', 'Job title', 'City', 'Status'], table = rows.map(r => Object.fromEntries(columns.map((c, i) => [c, r[i]])));
+    db.leadSources ||= [];
+    if (action === 'sources') return clone({ configured: true, error: '', saved: db.leadSources, sources: [['hubspot', 'HubSpot'], ['googlesheets', 'Google Sheets'], ['salesforce', 'Salesforce'], ['zoho', 'Zoho CRM'], ['pipedrive', 'Pipedrive'], ['odoo', 'Odoo'], ['attio', 'Attio'], ['close', 'Close'], ['airtable', 'Airtable']]
+      .map(([key, label]) => ({ id: key, label, connected: ['hubspot', 'googlesheets'].includes(key), objects: [], link: '' })) });
+    if (action === 'sheets') return body.link ? { tabs: ['Leads', 'Archive'] } : { files: [{ id: 'demo-sheet', name: 'ليدز يناير (تجريبي)' }] };
+    if (action === 'preview') return { total: 3, more: false, phones: 3, columns, sample: table, values: { Status: ['New', 'Qualified'] }, mapping: { phone: 'Mobile', name: 'Full name', company: 'Company', title: 'Job title', city: 'City' } };
+    if (action === 'forget') { db.leadSources = db.leadSources.filter(x => x.id !== body.id); return {}; }
+    if (body.consent && !(body.consent.confirmed && body.consent.source && body.consent.date && body.consent.text)) throw new Error('اكتب وافقوا منين وإمتى ونص الموافقة، وأكد');
+    const wanted = action === 'refresh' ? table : table.filter(r => !body.filter?.column || r[body.filter.column] === body.filter.value);
+    wanted.forEach(r => { if (!db.contacts.some(c => c.phone === r.Mobile)) db.contacts.push({ id: db.next++, name: r['Full name'], phone: r.Mobile, company: r.Company, title: r['Job title'], city: r.City, segment: body.segment || '', source_type: '', source_channel: 'HubSpot', stage: 'جديد', notes: '', opted_out: false, consent_source: body.consent?.source || '', consent_date: body.consent?.date || '', consent_text: body.consent?.text || '' }); });
+    if (action === 'import' && body.source !== 'csv') db.leadSources = [{ id: body.source, source: body.source, title: body.title, segment: body.segment, filter: body.filter }];
+    const ok = db.contacts.filter(c => wanted.some(r => r.Mobile === c.phone) && c.consent_source).length;
+    return { imported: wanted.length, eligible: ok, noConsent: wanted.length - ok, optedOut: 0, invalid: [], more: false };
+  }
   if (root === 'sync') {
     if (rawId === 'hubspot' && action === 'push') return { pushed: 2, failed: 0 };
     const i = db.next++;
@@ -158,10 +174,17 @@ async function demoApi(path, method, body) {
     return clone(db.contacts);
   }
   if (root === 'campaigns') {
+    if (action === 'audience') {
+      const fit = db.contacts.filter(x => !x.opted_out && x.consent_source), groups = {};
+      fit.forEach(x => { if (x.segment) groups[x.segment] = (groups[x.segment] || 0) + 1; });
+      return clone({ total: db.contacts.length, eligible: fit.length, optedOut: db.contacts.filter(x => x.opted_out).length, noConsent: db.contacts.filter(x => !x.opted_out && !x.consent_source).length, weakConsent: 0, segments: Object.entries(groups).map(([name, count]) => ({ name, count })),
+        people: db.enrollments.filter(e => e.campaign_id === id).reverse().map(e => { const k = by('contacts', e.contact_id); return { id: e.id, name: k.name, phone: k.phone, company: k.company, status: e.status, started: msgs(e.id).length > 0 }; }) });
+    }
     if (method === 'GET') return clone(db.campaigns.map(c => { const e = db.enrollments.filter(x => x.campaign_id === c.id), has = (x, d) => msgs(x.id).some(m => m.direction === d);
       return { ...c, enrolled: e.length, contacted: e.filter(x => has(x, 'out')).length, replied: e.filter(x => has(x, 'in')).length, won: e.filter(x => x.status === 'won').length }; }).reverse());
     if (!rawId) { if (!body.name?.trim()) throw new Error('اسم الحملة مطلوب'); const c = { id: db.next++, ...body, number_id: body.number_ids[0], number_ids: JSON.stringify(body.number_ids), template: '', followup_template: '', status: 'draft', strategy: '', instructions: '', conditions: '{}', max_followups: body.type === 'outbound' ? 1 : 2, pause_reason: '' }; db.campaigns.push(c); return clone(c); }
     const c = by('campaigns', id);
+    if (method === 'PUT' && body.number_ids) { if (!body.name?.trim()) throw new Error('اسم الحملة مطلوب'); body = { ...body, number_id: body.number_ids[0], number_ids: JSON.stringify(body.number_ids) }; }
     if (method === 'PUT') Object.assign(c, body, body.conditions ? { conditions: JSON.stringify(body.conditions) } : {}, body.max_followups !== undefined ? { max_followups: Number(body.max_followups) } : {});
     const audience = () => {
       const people = db.contacts.filter(x => !x.opted_out && x.consent_source && (!body.segment || x.segment === body.segment));
@@ -171,6 +194,7 @@ async function demoApi(path, method, body) {
       return { fit, excluded: people.length - fit.length };
     };
     if (action === 'templates') { c.template = body.template ? JSON.stringify(body.template) : ''; c.followup_template = body.followup_template ? JSON.stringify(body.followup_template) : ''; return {}; }
+    if (action === 'remove') { const free = db.enrollments.filter(e => e.campaign_id === id && (body.all || body.ids.includes(e.id)) && !msgs(e.id).length).map(e => e.id); db.messages = db.messages.filter(m => !free.includes(m.enrollment_id)); db.enrollments = db.enrollments.filter(e => !free.includes(e.id)); return { removed: free.length, kept: 0 }; }
     if (action === 'match') { const a = audience(); return { eligible: a.fit.length, excluded: a.excluded }; }
     if (action === 'status') c.status = body.status;
     if (action === 'suggest') return { suggestion: `الشريحة: ${c.audience || db.settings.audience}\nالهدف: ${c.goal}\n\n1. رسالة أولى: سؤال واحد عن التحدي.\n2. متابعة بعد 3 أيام: معلومة مفيدة قصيرة.\n3. متابعة أخيرة: سؤال بإجابة نعم أو لا.\n\nالتأهيل: حجم الفريق، صاحب القرار، التوقيت.\nالإيقاف: أي طلب إيقاف أو عدم رد بعد المتابعتين.${body.request ? '\n\nتعديل حسب طلبك: ' + body.request : ''}\n\n(اقتراح تجريبي ثابت، والاقتراح الحقيقي بيطلع من الموديل اللي تربطه)` };

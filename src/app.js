@@ -8,6 +8,7 @@ import { createDispatch } from './dispatch.js';
 import { canUse, sender, linkedRoutes } from './linked.js';
 import * as auth from './auth.js';
 import { createSync, composioSender } from './sync.js';
+import { leadRoutes } from './leads.js';
 import { parseChat, toInstant } from './chat.js';
 import * as learn from './learn.js';
 import { EVENTS, FIELDS, parseObject, runAutomation } from './automations.js';
@@ -22,7 +23,7 @@ export const DEFAULTS = {
   country_code: '20', timezone: 'Africa/Cairo', provider: 'anthropic', model: '', llm_base_url: '', llm_api_key: '', webhook_url: '',
   wa_app_secret: '', wa_verify_token: '', graph_version: 'v27.0',
   profile: '{}', company_logo: '', composio_api_key: '', composio_user: 'company',
-  meta_app_id: '', meta_config_id: '', hubspot_push: '', slack_channel: '', owner_profile: '{}', owner_name: 'المالك', owner_email: ''
+  meta_app_id: '', meta_config_id: '', hubspot_push: '', slack_channel: '', lead_sources: '[]', owner_profile: '{}', owner_name: 'المالك', owner_email: ''
 };
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -522,22 +523,53 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     if (isNew) await notify('new_lead', { contactId: (await db.one('select id from contacts where phone=$1', [phone])).id });
   }
 
-  async function importRows(rows, channel = '') {
+  // Saved in batches, because a CRM list can hold thousands of people and the hosted request is short.
+  async function importRows(rows, channel = '', { consent = null, externalIds = false } = {}) {
     const cc = (await settings()).country_code;
-    const report = { imported: 0, eligible: 0, noConsent: 0, invalid: [] };
+    const report = { imported: 0, eligible: 0, noConsent: 0, optedOut: 0, declared: 0, invalid: [] };
+    const people = new Map();
     for (const [i, r] of rows.entries()) {
       const phone = normalizePhone(r.phone, cc);
       if (!phone) { report.invalid.push(i + 2); continue; }
-      await upsertContact(phone, channel ? { ...r, source_channel: r.source_channel || channel } : r);
+      const row = channel ? { ...r, source_channel: r.source_channel || channel } : r;
+      // The same person twice in one file: later values win, blanks erase nothing.
+      people.set(phone, { ...people.get(phone), ...Object.fromEntries(Object.entries(row).filter(([, v]) => v)) });
       report.imported++;
-      guard.hasConsent(r) ? report.eligible++ : report.noConsent++;
     }
-    await db.log('import', report);
+    const all = [...people], width = CONTACT_COLS.length + 1;
+    for (let i = 0; i < all.length; i += 200) {
+      const part = all.slice(i, i + 200), phones = part.map(([p]) => p);
+      await db.query(`insert into contacts(phone,${CONTACT_COLS}) values ${part.map((_, n) => `(${Array.from({ length: width }, (_, k) => '$' + (n * width + k + 1))})`)}
+        on conflict(phone) do update set ${CONTACT_COLS.map(c => `${c}=coalesce(nullif(excluded.${c},''), contacts.${c})`)}`,
+        part.flatMap(([phone, r]) => [phone, ...CONTACT_COLS.map(c => String(r[c] ?? '').slice(0, 2000))]));
+      if (externalIds) {
+        const known = part.filter(([, r]) => r.external_id);
+        await db.query('update contacts k set hubspot_id=v.id from unnest($1::text[],$2::text[]) v(phone,id) where k.phone=v.phone', [known.map(([p]) => p), known.map(([, r]) => r.external_id)]);
+      }
+      // A declaration for the list fills missing evidence only. It never replaces what was recorded or reopens an opt-out.
+      if (consent) report.declared += (await db.query(`update contacts set consent_source=$2,consent_date=$3,consent_text=$4
+        where phone=any($1) and not opted_out and (consent_source='' or consent_date='') returning id`, [phones, consent.source, consent.date, consent.text])).length;
+      for (const p of await db.query('select consent_source,consent_date,opted_out from contacts where phone=any($1)', [phones]))
+        p.opted_out ? report.optedOut++ : guard.hasConsent(p) ? report.eligible++ : report.noConsent++;
+    }
+    await db.log('import', { ...report, invalid: report.invalid.length });
     return report;
+  }
+
+  async function campaignNumbers(list, user) {
+    const ids = [...new Set(list.map(Number))];
+    if (!ids.length) fail('اختار رقم الإرسال');
+    for (const n of ids) {
+      const line = await db.one('select * from numbers where id=$1', [n || 0]) || fail('اختار رقم الإرسال');
+      if (!canUse(line,user)) fail('مش رقمك',403);
+      if (line.managed_by != null && ids.length > 1) fail('رقم العضو لازم يكون لوحده في الحملة');
+    }
+    return ids;
   }
 
   const routes = [
     ...linkedRoutes({ db, now, fail, key: linkedKey }),
+    ...leadRoutes({ db, sync, composio, settings, importRows, fail, now }),
     ['POST', /^\/api\/my-cloud$/, async (_, b, user) => {
       const s = await settings();
       const phone = normalizePhone(b.phone, s.country_code) || fail('رقم غلط');
@@ -897,7 +929,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       await addLead(phone, b);
       return { ok: true, eligible: guard.hasConsent(b) };
     }],
-    ['GET', /^\/api\/contacts$/, () => db.query('select * from contacts order by id desc limit 500')],
+    ['GET', /^\/api\/contacts$/, () => db.query('select * from contacts order by id desc limit 3000')],
     ['POST', /^\/api\/contacts\/(\d+)\/opt-out$/, async ([id]) => {
       await db.query('update contacts set opted_out=true, opted_out_at=$2 where id=$1', [id, now().toISOString()]);
       await db.query(`update messages set status='rejected' where status in ('draft','approved') and enrollment_id in (select id from enrollments where contact_id=$1)`, [id]);
@@ -910,22 +942,58 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       group by c.id order by c.id desc`,[sender(user)])],
     ['POST', /^\/api\/campaigns$/, async (_, b, user) => {
       if (!b.name?.trim() || !b.goal?.trim()) fail('اسم الحملة والهدف مطلوبين');
-      const numberIds = [...new Set((Array.isArray(b.number_ids) && b.number_ids.length ? b.number_ids : [b.number_id]).map(Number))];
-      for (const n of numberIds) {
-        const line = await db.one('select * from numbers where id=$1', [n || 0]) || fail('اختار رقم الإرسال');
-        if (!canUse(line,user)) fail('مش رقمك',403);
-        if (line.managed_by != null && numberIds.length > 1) fail('رقم العضو لازم يكون لوحده في الحملة');
-      }
+      const numberIds = await campaignNumbers(Array.isArray(b.number_ids) && b.number_ids.length ? b.number_ids : [b.number_id], user);
       const type = b.type === 'outbound' ? 'outbound' : 'warm';
       const conditions = type === 'outbound' ? guard.cleanConditions(b.conditions) : {};
       return db.one('insert into campaigns(name,goal,audience,number_id,max_followups,type,conditions,number_ids) values($1,$2,$3,$4,$5,$6,$7,$8) returning *',
         [b.name, b.goal, b.audience || '', numberIds[0], Math.max(0, Math.min(Number(b.max_followups ?? (type === 'outbound' ? 1 : 2)), guard.LIMITS.maxFollowups)), type, JSON.stringify(conditions), JSON.stringify(numberIds)]);
     }],
-    ['PUT', /^\/api\/campaigns\/(\d+)$/, ([id], b) => db.one(`update campaigns set strategy=coalesce($2,strategy), instructions=coalesce($3,instructions),
-      audience=coalesce($4,audience), goal=coalesce(nullif($5,''),goal), conditions=coalesce($6,conditions), max_followups=coalesce($7,max_followups) where id=$1 returning *`,
-      [id, b.strategy ?? null, b.instructions ?? null, b.audience ?? null, b.goal ?? null,
-        b.conditions ? JSON.stringify(guard.cleanConditions(b.conditions)) : null,
-        b.max_followups === undefined ? null : Math.max(0, Math.min(Number(b.max_followups) || 0, guard.LIMITS.maxFollowups))])],
+    // Any step can be reopened and changed. What already reached customers stays as it was.
+    ['PUT', /^\/api\/campaigns\/(\d+)$/, async ([id], b, user) => {
+      const c = await db.one('select * from campaigns where id=$1', [id]) || fail('الحملة مش موجودة', 404);
+      if (b.name !== undefined && !String(b.name).trim()) fail('اسم الحملة والهدف مطلوبين');
+      const type = b.type === undefined ? c.type : b.type === 'outbound' ? 'outbound' : 'warm';
+      if (type !== c.type && await db.one('select 1 as x from enrollments where campaign_id=$1 and (last_out_at is not null or last_in_at is not null) limit 1', [id]))
+        fail('الحملة بدأت تتواصل، فنوعها مش هيتغير. اعمل حملة جديدة.');
+      let numbers = null;
+      if (Array.isArray(b.number_ids)) {
+        numbers = await campaignNumbers(b.number_ids, user);
+        // Contacts keep their number, so a number that already has people cannot be taken away from them.
+        if (await db.one('select 1 as x from enrollments where campaign_id=$1 and not (coalesce(number_id,$2)=any($3::int[])) limit 1', [id, c.number_id, numbers]))
+          fail('فيه عملاء على الرقم اللي شلته. شيلهم من خطوة العملاء الأول.');
+      }
+      return db.one(`update campaigns set strategy=coalesce($2,strategy), instructions=coalesce($3,instructions),
+        audience=coalesce($4,audience), goal=coalesce(nullif($5,''),goal), conditions=coalesce($6,conditions), max_followups=coalesce($7,max_followups),
+        name=coalesce($8,name), type=$9, number_ids=coalesce($10,number_ids), number_id=$11 where id=$1 returning *`,
+        [id, b.strategy ?? null, b.instructions ?? null, b.audience ?? null, b.goal ?? null,
+          b.conditions ? JSON.stringify(guard.cleanConditions(b.conditions)) : type !== c.type ? JSON.stringify(type === 'outbound' ? guard.cleanConditions({}) : {}) : null,
+          b.max_followups === undefined ? null : Math.max(0, Math.min(Number(b.max_followups) || 0, guard.LIMITS.maxFollowups)),
+          b.name === undefined ? null : String(b.name).trim(), type, numbers && JSON.stringify(numbers), !numbers || numbers.includes(c.number_id) ? c.number_id : numbers[0]]);
+    }],
+    // Who can join, why others cannot, and who has joined.
+    ['GET', /^\/api\/campaigns\/(\d+)\/audience$/, async ([id]) => {
+      const c = await db.one('select * from campaigns where id=$1', [id]) || fail('الحملة مش موجودة', 404);
+      const all = await db.query('select segment,consent_source,consent_date,opted_out from contacts');
+      const { fit, excluded } = await audienceFor(c, '', null), segments = {};
+      for (const p of fit) if (p.segment) segments[p.segment] = (segments[p.segment] || 0) + 1;
+      const people = await db.query(`select e.id, k.name, k.phone, k.company, e.status, exists (select 1 from messages m where m.enrollment_id=e.id and not (m.direction='out' and m.status in ('draft','rejected'))) as started
+        from enrollments e join contacts k on k.id=e.contact_id where e.campaign_id=$1 order by e.id desc limit 500`, [id]);
+      return { total: all.length, eligible: fit.length, optedOut: all.filter(p => p.opted_out).length, noConsent: all.filter(p => !p.opted_out && !guard.hasConsent(p)).length,
+        weakConsent: excluded, segments: Object.entries(segments).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count), people };
+    }],
+    // Takes people out before anything was sent to them. Their lead records stay.
+    ['POST', /^\/api\/campaigns\/(\d+)\/remove$/, async ([id], b) => {
+      const ids = b.all === true ? null : (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger);
+      return db.atomic(async query => {
+        const rows = await query(`select e.id from enrollments e where e.campaign_id=$1 and ($2::int[] is null or e.id=any($2)) and e.last_out_at is null and e.last_in_at is null for update`, [id, ids]);
+        const free = (await query(`select x.id from unnest($1::int[]) x(id) where not exists
+          (select 1 from messages m where m.enrollment_id=x.id and not (m.direction='out' and m.status in ('draft','rejected')))`, [rows.map(r => r.id)])).map(r => r.id);
+        // Approving at the same moment changes the status, and the foreign key then cancels the whole removal.
+        await query("delete from messages where enrollment_id=any($1::int[]) and direction='out' and status in ('draft','rejected')", [free]);
+        await query('delete from enrollments where id=any($1::int[])', [free]);
+        return { removed: free.length, kept: ids ? ids.length - free.length : rows.length - free.length };
+      });
+    }],
     ['PUT', /^\/api\/campaigns\/(\d+)\/templates$/, async ([id], b) => {
       const clean = t => {
         if (!t) return '';
@@ -1074,7 +1142,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     '/icon.svg': ['icon.svg', 'image/svg+xml'], '/app.css': ['app.css', 'text/css'],
     '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'],
     ...Object.fromEntries(['icon-192', 'icon-512', 'icon-maskable', 'apple-touch-icon'].map(n => [`/${n}.png`, [`${n}.png`, 'image/png']])),
-    ...Object.fromEntries(['labels', 'ui', 'setup', 'install', 'pages', 'dashboard', 'contacts', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
+    ...Object.fromEntries(['labels', 'ui', 'setup', 'install', 'pages', 'dashboard', 'contacts', 'leads', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
     ...Object.fromEntries(Object.keys(PROVIDERS).filter(n => n !== 'custom').map(n => n === 'anthropic' ? 'claude' : n).map(n => [`/logos/${n}.svg`, [`logos/${n}.svg`, 'image/svg+xml']])),
     ...Object.fromEntries(['arabic', 'latin'].flatMap(a => [400, 500, 600, 700].map(w => [`/fonts/${a}-${w}.woff2`, [`fonts/${a}-${w}.woff2`, 'font/woff2']])))
   };
