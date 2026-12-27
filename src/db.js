@@ -92,7 +92,13 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
   let transaction, close;
   if (url) {
     const { default: pg } = await import('pg');
-    const pool = new pg.Pool({ connectionString:url, max:5 });
+    // Preserve verified TLS semantics across pg-connection-string major upgrades.
+    // Versions before v3 treat these aliases as verify-full; newer ones may not.
+    const secureUrl = new URL(url);
+    if (['prefer','require','verify-ca'].includes(secureUrl.searchParams.get('sslmode'))) {
+      secureUrl.searchParams.set('sslmode','verify-full');
+    }
+    const pool = new pg.Pool({ connectionString:secureUrl.toString(), max:5 });
     close = ()=>pool.end();
     transaction = async fn => {
       const client = await pool.connect();

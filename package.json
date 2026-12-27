@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Consent-first WhatsApp campaign assistant: AI drafts, a human approves, then it sends through Meta's Cloud API or WhatsApp.",
   "engines": {
-    "node": ">=24"
+    "node": "24.x"
   },
   "scripts": {
     "start": "node src/server.js",
