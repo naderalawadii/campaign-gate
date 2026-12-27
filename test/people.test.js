@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { runtime } from '../worker/runtime.js';
+import { readable } from '../worker/messages.js';
 import { personName, photoBytes } from '../worker/people.js';
 
 test('saved name first, then WhatsApp name, then username',()=>{
@@ -28,7 +29,7 @@ test('callers appear with name and photo, without replacing what the owner saved
   const now=()=>clock, photo='data:image/jpeg;base64,AAAA';
   const client=Object.assign(new EventEmitter(),{initialize:async()=>{},destroy:async()=>{},info:{wid:{user:'201000000001'}}});
   const service=runtime({db,hooks,key,now,createClient:()=>client,renderQR:async c=>c,cleanup:async()=>{},
-    lookup:async(_,m)=>{lookups++;const p=people[m.from];if(!p) throw Error('hidden');return p;}});
+    lookup:async(_,jid)=>{lookups++;const p=people[jid];if(!p) throw Error('hidden');return p;}});
   const server=createServer(createApp({db,token,now,linkedKey:key,workerHooks:hooks,llm:async()=>'أهلا'}));
   await new Promise(r=>server.listen(0,'127.0.0.1',r)); t.after(()=>server.close());
   const get=async path=>(await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`,{headers:{authorization:'Bearer '+token}})).json();
@@ -52,4 +53,25 @@ test('callers appear with name and photo, without replacing what the owner saved
   assert.equal((await db.one("select auto_reply from numbers where provider='linked'")).auto_reply,false);
   await say('201000000011'); assert.equal(lookups,4,'one lookup a day');
   clock=new Date(+clock+90000000); await say('201000000011'); assert.equal(lookups,5);
+  // An encryption notice opens no conversation and no reply window.
+  await client.listeners('message')[0]({from:'201000000015@c.us',id:{_serialized:'sys'},body:'',type:'e2e_notification',timestamp:+clock/1000});
+  assert.equal(await db.one("select 1 as x from contacts where phone='201000000015'"),undefined);
+  // People who wrote before names were read are filled in by the worker, once.
+  await db.query("delete from wa_names where phone='201000000011'");
+  people['201000000014@c.us']={name:'Sara',saved:false,photo:''};
+  await db.query("delete from wa_names where phone='201000000014'");
+  for (let i=0;i<4;i++) { await service.tick(); await new Promise(r=>setTimeout(r,60)); }
+  const filled=Object.fromEntries((await get('conversations')).map(c=>[c.phone.slice(-2),c.name]));
+  assert.deepEqual([filled[11],filled[14]],['Ahmed','Sara']);
+  assert.equal(lookups,7);
+});
+
+test('system events are not customer messages, and media gets a clear label',()=>{
+  for (const type of ['e2e_notification','notification_template','call_log','protocol','reaction','revoked','ciphertext','gp2',undefined])
+    assert.equal(readable({type,body:''}),null,String(type));
+  assert.equal(readable({type:'chat',body:' '}),null);
+  assert.deepEqual(readable({type:'chat',body:'سلام'}),{body:'سلام',media:false});
+  assert.deepEqual(readable({type:'image',body:'السعر؟'}),{body:'[صورة] السعر؟',media:true});
+  assert.deepEqual(readable({type:'ptt',body:''}),{body:'[رسالة صوتية]',media:true});
+  assert.deepEqual(readable({type:'location',body:'/9j/raw'}),{body:'[موقع]',media:true});
 });

@@ -1,4 +1,5 @@
 import { seal } from '../src/linked.js';
+import { readable } from './messages.js';
 
 export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save, lookup, now = () => new Date(), capacity = 4 }) {
   const running = new Map();
@@ -51,7 +52,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
   function start(slot) {
     attempts.set(slot.generation,(attempts.get(slot.generation) || 0)+1);
     const client = createClient(slot.generation);
-    const item = { client, active:false, busy:false, launched:+now() };
+    const item = { client, active:false, busy:false, skipped:new Set(), launched:+now() };
     running.set(slot.generation,item);
     const current = () => running.get(slot.generation) === item;
     const failed = () => { if (current()) item.failed = true; };
@@ -92,23 +93,31 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
     client.on('message_create',async msg => {
       if (!current() || !item.active || item.failed || !msg.fromMe || !msg.id?._serialized || !/^\d+@(c\.us|lid)$/.test(msg.to)) return;
       try {
+        const seen = readable(msg);
+        if (!seen) return;
         const jid = msg.to.endsWith('@lid') ? (await client.getContactLidAndPhone([msg.to]))[0]?.pn : msg.to;
         if (!/^\d+@c\.us$/.test(jid)) return;
-        await hooks.phoneSent(slot,{to:jid.split('@')[0],id:msg.id._serialized,timestamp:msg.timestamp,body:String(msg.body || '').slice(0,8000)});
+        await hooks.phoneSent(slot,{to:jid.split('@')[0],id:msg.id._serialized,timestamp:msg.timestamp,body:seen.body});
       } catch { failed(); }
     });
     client.on('message',async msg => {
       if (!current() || !item.active || item.failed || msg.fromMe || msg.isStatus || msg.broadcast ||
           !msg.id?._serialized || !/^\d+@(c\.us|lid)$/.test(msg.from)) return;
+      const seen = readable(msg);
+      if (!seen) {
+        // The type only, once per session, to notice a new kind of message.
+        if (!item.skipped.has(msg.type)) console.log('Skipped WhatsApp system event: '+String(msg.type).replace(/\W/g,'').slice(0,40));
+        item.skipped.add(msg.type);
+        return;
+      }
       try {
         const jid = msg.from.endsWith('@lid') ? (await client.getContactLidAndPhone([msg.from]))[0]?.pn : msg.from;
         if (!/^\d+@c\.us$/.test(jid)) throw new Error('No phone');
         const from = jid.split('@')[0];
-        const body = String(msg.body || '').slice(0,8000);
-        await hooks.inbound(slot,{ from,id:msg.id._serialized,body,timestamp:msg.timestamp,media:msg.type!=='chat' });
+        await hooks.inbound(slot,{ from,id:msg.id._serialized,...seen,timestamp:msg.timestamp });
         // A missing name or photo must never affect the message itself.
         if (lookup) await (async () => {
-          if (await hooks.needsPerson(slot,from)) await hooks.person(slot,{ phone:from,...await lookup(client,msg) });
+          if (await hooks.needsPerson(slot,from)) await hooks.person(slot,{ phone:from,...await lookup(client,msg.from) });
         })().catch(() => console.error('Could not read a contact name or photo.'));
       } catch {
         // Avoid logging private messages. Stop automatic replies until reviewed.
@@ -158,6 +167,14 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
           item.saving = null;
         });
       }
+      // People who wrote before their name was read. One at a time, beside the heartbeat.
+      if (lookup && hooks.nextPerson && !item.naming) {
+        item.naming = (async () => {
+          const phone = await hooks.nextPerson(slot);
+          if (!phone) return void (item.nameAt = +now()+600000);
+          await hooks.person(slot,{ phone,...await lookup(item.client,phone+'@c.us').catch(() => ({})) });
+        })().catch(() => { item.nameAt = +now()+600000; }).finally(() => { item.naming = +now()<item.nameAt ? true : null; });
+      } else if (item.naming===true && +now()>=item.nameAt) item.naming = null;
       item.busy=true;
       try {
         await hooks.flush(slot,async (phone,body) => {

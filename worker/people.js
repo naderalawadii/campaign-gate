@@ -33,9 +33,8 @@ const shrink = async base64 => {
 };
 /* c8 ignore stop */
 
-export async function lookup(client,message) {
-  const jid = message.from;
-  const [contact,raw] = await Promise.all([message.getContact().catch(()=>({})),client.pupPage.evaluate(contactIn,jid).catch(()=>({}))]);
+export async function lookup(client,jid) {
+  const [contact,raw] = await Promise.all([client.getContactById(jid).catch(()=>({})),client.pupPage.evaluate(contactIn,jid).catch(()=>({}))]);
   const person = personName({ ...raw,...Object.fromEntries(Object.entries(contact || {}).filter(([,v]) => v)) });
   let photo = '';
   try {

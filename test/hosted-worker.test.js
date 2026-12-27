@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../src/db.js';
@@ -42,6 +42,12 @@ test('stored sessions are encrypted, bound to one slot and removed with it',asyn
   await db.query("insert into linked_session_files values('g2','Default/IndexedDB/db/1.log','x',$1,now())",[data]);
   await assert.rejects(b.restore('g2'),'a copy cannot be moved to another slot');
   await b.sweep();
+  // WhatsApp adds and removes files while the copy is taken.
+  let n=10;
+  const folder=join(dir,'a','g1','Default','IndexedDB','db');
+  const busy=setInterval(()=>{ if (n<22) writeFile(join(folder,n+++'.ldb'),'x').catch(()=>{}); },15);
+  try { assert.equal(await a.save('g1'),true); } finally { clearInterval(busy); }
+  assert.deepEqual(await readdir(join(dir,'a')),['g1'],'the frozen copy is removed');
   const small=sessionStore({db,key,profile:at('a'),limit:5});
   await assert.rejects(small.save('g1'),{code:'TOO_LARGE_0MB'});
   assert.deepEqual((await db.query('select distinct generation from linked_session_files')).map(r=>r.generation),['g1']);
