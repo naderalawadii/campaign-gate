@@ -81,6 +81,16 @@ const NAV = [['home', 'لوحة القرار', 'home'], ['inbox', 'المحاد�
   ['profile', caption('البروفايل'), 'user'], ['team', caption('الفريق والصلاحيات'), 'users'], ['settings', caption('الإعدادات'), 'gear']];
 
 const asset = path => state.assets?.[path] || path;
+function mobileHeader() {
+  return h('header', { class:'mobile-app-header' },
+    h('div', {class:'mobile-brand'},h('img',{src:asset('/icon.svg'),alt:''}),
+      h('div',{},h('strong',{},'Campaign Gate'),h('small',{},'by Nader Al-Awadi'))),
+    h('div',{class:'mobile-header-actions'},
+      h('span',{class:'mobile-workspace',dir:'ltr'},workspace),
+      h('button',{class:'mobile-menu-trigger',type:'button','aria-label':tr('افتح قائمة الأقسام','Open navigation'),
+        onclick:openMobileMenu},icon('gear'))));
+}
+
 const me = () => h('div', { class: 'me' }, h('img', { src: asset('/portrait.png'), alt: tr('نادر العوضي','Nader Al-Awadi') }), h('b', {}, tr('نادر العوضي','Nader Al-Awadi')),
   state.companyLogo && h('img', { class: 'company', src: state.companyLogo, alt: caption('لوجو الشركة') }));
 
@@ -89,7 +99,10 @@ function setTheme(theme) {
   try { localStorage.setItem('theme', theme); } catch {}
 }
 
-async function go(page, extra = {}) { Object.assign(state, extra, { page }); await render(); window.scrollTo(0, 0); }
+async function go(page, extra = {}) {
+  if (page !== 'inbox' || (state.page !== 'inbox' && !Object.hasOwn(extra,'mobileThread'))) extra.mobileThread = false;
+  Object.assign(state, extra, { page }); await render(); window.scrollTo(0, 0);
+}
 
 let renderId = 0;
 async function render() {
@@ -107,7 +120,7 @@ async function render() {
   state.companyLogo = settings.company_logo;
   const content = await pages[state.page]();
   if (id !== renderId) return; // a newer navigation won
-  document.querySelector('.drawer')?.remove();
+  if (typeof closeActiveDrawer === 'function') closeActiveDrawer();
   const scroll = window.scrollY;
   document.getElementById('app').replaceChildren(
     h('div', { class: 'shell' },
@@ -121,6 +134,7 @@ async function render() {
         h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), caption('فاتح وغامق')),
         h('button', { class: 'nav who', onclick: () => go('profile', { member: null }) }, user.photo ? h('img', { class: 'face', src: user.photo, alt: '' }) : h('span', { class: 'avatar' }, user.name.slice(0, 1)), h('span', {}, user.name, h('small', {}, user.roleName)))),
       h('main', { class: 'main' },
+        mobileHeader(),
         state.demo && h('div', { class: 'banner' }, tag(caption('وضع العرض'), 'ok'), caption('كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.'), state.canExit && btn(caption('خروج من العرض'), () => { location.href = '/'; }, 'sm')),
         !state.demo && h('div',{class:'workspace-row'},h('b',{dir:'ltr'},workspace),settings.company && h('span',{},settings.company),
           user.builtIn && btn(tr('إدارة المساحات','Workspaces'),()=>go('setup',{step:1}),'sm'),languageButton()),
@@ -133,7 +147,8 @@ async function render() {
 
 function login() {
   ++renderId;
-  document.querySelectorAll('.tour,.drawer').forEach(el=>el.remove());
+  if (typeof closeActiveDrawer === 'function') closeActiveDrawer();
+  document.querySelectorAll('.tour').forEach(el=>el.remove());
   if (state.user) {
     for (const key of Object.keys(state)) delete state[key];
     Object.assign(state,{page:'home',demo:false,token:''});
@@ -164,6 +179,9 @@ function login() {
 async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; resetDemo(); await go('home'); startTour(); }
 
 function start() {
+  // Real phone dimensions win over browsers requesting a desktop-sized viewport.
+  const compactScreen = Math.min(window.screen?.width || 9999, window.screen?.height || 9999) <= 760;
+  if (compactScreen && window.matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('device-phone');
   document.documentElement.lang=tr('ar','en');
   document.documentElement.dir=tr('rtl','ltr');
   document.title='Campaign Gate by Nader Al-Awadi';

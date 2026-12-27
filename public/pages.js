@@ -125,8 +125,8 @@ pages.inbox = async () => {
   const list = all.filter(filters[state.filter || 'all'][1]).filter(c => !line || c.number_id === line);
   const current = list.find(c => c.id === state.conv) || list[0];
   const title = head(caption('المحادثات'), 'كل عميل ومحادثته في مكان واحد', btn(caption('استورد محادثة قديمة'), importChat, 'sm'),
-    h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k }) }, label)),
-      lines.length > 1 && [[0, caption('كل الأرقام')], ...lines].map(([id, label]) => h('button', { class: 'chip' + (line === id ? ' on' : ''), onclick: () => go('inbox', { line: id, conv: 0 }) }, label))));
+    h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k, mobileThread: false }) }, label)),
+      lines.length > 1 && [[0, caption('كل الأرقام')], ...lines].map(([id, label]) => h('button', { class: 'chip' + (line === id ? ' on' : ''), onclick: () => go('inbox', { line: id, conv: 0, mobileThread: false }) }, label))));
   if (!current) return [title, card(null, empty('مفيش محادثات هنا. أول ما تبعت رسالة هتظهر.', btn(caption('طابور الموافقات'), () => go('queue'), 'go')))];
   const d = await api(`conversations/${current.id}`);
   const inbound = d.campaign.type === 'inbound' || ['linked','cloud'].includes(d.number.provider);
@@ -140,10 +140,13 @@ pages.inbox = async () => {
     toast(r.optedOut ? caption('العميل طلب الإيقاف واتقفل') : r.handoff ? caption('محتاج رد منك إنت') : r.messageId ? caption('الوكيل جهز الإجابة للموافقة') : (r.skipped || []).join('، '));
     await render();
   };
-  return [title, h('div', { class: 'inbox' },
-    h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onclick: () => go('inbox', { conv: c.id }) },
+  return [title, h('div', { class: 'inbox' + (state.mobileThread ? ' mobile-thread-open' : '') },
+    h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onclick: () => go('inbox', { conv: c.id, mobileThread: true }) },
       h('b', {}, c.name || c.phone), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? caption('طلب الإيقاف') : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
     h('div', { class: 'pane thread' },
+      h('div',{class:'mobile-thread-top'},
+        btn(tr('المحادثات','Back to inbox'),()=>go('inbox',{mobileThread:false}),'sm'),
+        h('strong',{},d.contact.name || d.contact.phone)),
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
       h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : imported && !d.contact.consent_source ? tag('للقراءة فقط: مفيش موافقة موثقة', 'warn') : [reply,
         h('div', { class: 'row' }, inbound ? btn(caption('جهز ردي للموافقة'), compose, 'go', 'check') : btn(caption('سجل الرد وجهز الإجابة'), record, 'go', 'spark', 'record'),

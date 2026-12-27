@@ -16,14 +16,41 @@ async function installApp() {
     steps.map(([title, list, mine]) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, title), mine && tag(caption('جهازك'), 'ok')), h('ol', {}, list.map(x => h('li', {}, x))))));
 }
 
-// Phones get a bottom bar with the daily screens, and everything else one tap away.
+// Mobile navigation is grouped by workflow, not duplicated in every settings panel.
+function openMobileMenu() {
+  const nav = visibleNav();
+  const groups = [
+    [tr('العملاء','Leads'),['contacts']],
+    [tr('الذكاء والربط','AI & integrations'),['knowledge','learning','integrations']],
+    [tr('الإدارة','Management'),['protection','team','settings','setup','profile']]
+  ];
+  const sections = groups.map(([title,keys])=>{
+    const items=keys.map(k=>nav.find(n=>n[0]===k)).filter(Boolean);
+    return items.length && h('section',{class:'mobile-menu-group'},
+      h('h2',{},title),
+      h('div',{class:'mobile-menu-links'},items.map(([key,label,ic])=>
+        h('button',{class:'mobile-menu-link'+(state.page===key?' on':''),
+          onclick:()=>{close();go(key);},'aria-current':state.page===key?'page':null},
+          icon(ic),h('span',{},label),state.page===key&&tag(tr('الحالي','Current'),'ok')))));
+  }).filter(Boolean);
+  const footer = h('div',{class:'mobile-menu-footer'},
+    h('div',{class:'mobile-founder'},h('img',{src:asset('/portrait.png'),alt:''}),
+      h('span',{},'Campaign Gate',h('small',{},'by Nader Al-Awadi'))),
+    h('div',{class:'row'},
+      languageButton(),
+      !standalone() && !window.DEMO_ONLY && btn(tr('ثبت التطبيق','Install app'),()=>{close();return installApp();},'sm','upload'),
+      btn(tr('الوضع الليلي','Theme'),()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'),'sm','moon')));
+  const close=drawer(tr('الأقسام','Navigation'),sections,footer);
+}
 function mobileBar(waiting) {
-  const tab = (key, label, ic, badge) => h('button', { class: 'tabbtn' + (state.page === key ? ' on' : ''), onclick: () => go(key) }, icon(ic), h('span', {}, label), badge ? h('i', {}, String(badge)) : null);
-  const more = () => {
-    const close = drawer(caption('كل الأقسام'), h('div', { class: 'tiles' }, visibleNav().map(([key, label, ic]) => h('button', { class: 'tile' + (state.page === key ? ' on' : ''), onclick: () => { close(); go(key); } }, icon(ic), h('b', {}, label)))),
-      h('div', { class: 'row', style: 'margin-top:14px' }, !standalone() && btn(caption('ثبت التطبيق'), () => { close(); return installApp(); }, 'go', 'upload'),
-        btn(caption('عرض تفاعلي'), () => { close(); return startTour(); }, '', 'play'), btn(caption('فاتح وغامق'), () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'), '', 'moon')));
-  };
-  return h('nav', { class: 'tabbar' }, tab('home', caption('اللوحة'), 'home'), tab('inbox', caption('المحادثات'), 'chat'), tab('queue', caption('الموافقات'), 'check', waiting), tab('contacts', caption('العملاء'), 'users'),
-    h('button', { class: 'tabbtn', onclick: more }, icon('gear'), h('span', {}, caption('المزيد'))));
+  const tab=(key,label,ic,badge)=>h('button',{class:'tabbtn'+(state.page===key?' on':''),
+      onclick:()=>go(key),'aria-label':label,'aria-current':state.page===key?'page':null},
+    icon(ic),h('span',{},label),badge?h('i',{},String(badge)):null);
+  return h('nav',{class:'tabbar','aria-label':tr('التنقل الرئيسي','Main navigation')},
+    tab('home',tr('الرئيسية','Home'),'home'),
+    tab('inbox',tr('المحادثات','Inbox'),'chat'),
+    tab('queue',tr('الموافقات','Approvals'),'check',waiting),
+    tab('campaigns',tr('الحملات','Campaigns'),'megaphone'),
+    h('button',{class:'tabbtn',onclick:openMobileMenu,'aria-label':tr('المزيد','More')},
+      icon('gear'),h('span',{},tr('المزيد','More'))));
 }
