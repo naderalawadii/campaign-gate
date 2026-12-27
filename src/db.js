@@ -73,6 +73,8 @@ create table if not exists linked_slots (
   phone text not null default '', qr text not null default '', expires timestamptz, seen_at timestamptz);
 create unique index if not exists linked_incoming on messages(wa_id) where wa_id like 'linked:%';
 create table if not exists sessions (token_hash text primary key, user_id int not null references users(id), expires_at timestamptz not null);
+create table if not exists linked_worker_status (
+  id int primary key check (id=1), seen_at timestamptz not null);
 `;
 
 import { randomBytes } from 'node:crypto';

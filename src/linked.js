@@ -24,10 +24,16 @@ function reveal(key, slot) {
 }
 
 export function linkedRoutes({ db, now, fail, key }) {
+  // Prevent QR pairing requests getting stranded when there is no persistent browser worker.
+  const workerAlive = async () => {
+    const row = await db.one('select seen_at from linked_worker_status where id=1');
+    return !!row && now() - new Date(row.seen_at) < 30000;
+  };
   return [
     ['GET', /^\/api\/linked(?:\/([1-4]))?$/, async ([slot='1'], b, user) => {
-      if (!validKey(key)) return { state: 'disabled' };
+      if (!validKey(key)) return { state: 'disabled', reason: 'missing_key' };
       const row = await db.one('select * from linked_slots where uid=$1 and slot=$2', [sender(user),slot]);
+      if (!await workerAlive()) return { state: 'worker_offline', reason: 'worker_unreachable', phone: row?.phone || '' };
       if (!row) return { state: 'off' };
       let { state } = row;
       if (state === 'ready' && !online(row, now())) state = 'offline';
@@ -38,12 +44,14 @@ export function linkedRoutes({ db, now, fail, key }) {
     ['POST', /^\/api\/linked(?:\/([1-4]))?$/, async ([slot='1'], b, user) => {
       const uid = sender(user);
       if (b.action === 'disconnect') {
-        const current = await db.one("update linked_slots set state='closing',qr='' where uid=$1 and slot=$2 and state<>'off' returning phone", [uid,slot]);
+        const nextState = await workerAlive() ? 'closing' : 'off';
+        const current = await db.one("update linked_slots set state=$3,qr='',seen_at=null where uid=$1 and slot=$2 and state<>'off' returning phone", [uid,slot,nextState]);
         await db.query("update numbers set auto_reply=false,paused=true where provider='linked' and managed_by=$1 and phone=$2", [uid,current?.phone || '']);
         return { ok: true };
       }
       if (!validKey(key)) fail('خدمة الربط مش مفعلة على السيرفر', 503);
       if (b.action !== 'pair' || b.accept !== true) fail('راجع تنبيه الخصوصية ومخاطر الربط الأول');
+      if (!await workerAlive()) fail('خدمة QR غير متصلة. شغّل Worker مستمر على الجهاز أو VPS واربطه بقاعدة البيانات.', 503);
       const row = await db.one(`insert into linked_slots(uid,generation,state,started,slot) values($1,$2,'pending',$3,$4)
         on conflict(uid,slot) do update set state='pending', generation=$2, started=$3, qr='',phone='',seen_at=null
         where linked_slots.state in ('off','failed','expired') returning uid`, [uid, randomUUID(), now().toISOString(),slot]);

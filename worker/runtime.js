@@ -85,6 +85,8 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
   }
 
   async function tick() {
+    // Short-lived heartbeat for the dashboard. It carries no session or customer data.
+    await db.query('insert into linked_worker_status(id,seen_at) values(1,$1) on conflict(id) do update set seen_at=excluded.seen_at',[stamp()]);
     await db.query(`update messages set status='unconfirmed',error='راجع واتساب قبل أي محاولة جديدة'
       where status='sending' and dispatch_generation is not null and dispatch_at<$1`, [new Date(+now()-120000).toISOString()]);
     const rows = await db.query(`select l.*, (l.uid=0 or (u.active and u.role in ('manager','agent','admin','sales'))) as allowed

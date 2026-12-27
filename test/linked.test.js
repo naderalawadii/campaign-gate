@@ -35,6 +35,9 @@ test('linked device, scoped QR, opt-in campaign, optional replies and revocation
   }
   const agent=await member('agent'), viewer=await member('viewer');
   await call('linked',null,viewer,403);
+  assert.equal((await call('linked')).state,'worker_offline');
+  await call('linked',{action:'pair',accept:true},token,503);
+  await service.tick();
   await call('linked',{action:'pair'},token,400);
   await call('linked',{action:'pair',accept:true});
   await service.tick();
