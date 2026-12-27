@@ -422,6 +422,27 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         values($1,'out',$2,'sent',$3,$4,'echo')`,[thread.id,body,new Date(timestamp*1000).toISOString(),key]);
       await db.query("update enrollments set last_out_at=$2,status='sent' where id=$1 and status not in ('won','lost','blocked')",[thread.id,new Date(timestamp*1000).toISOString()]);
     };
+    const lineOf = slot => db.one(`select n.* from numbers n join linked_slots l on l.uid=n.managed_by and l.phone=n.phone
+      where l.generation=$1 and l.state='ready' and n.provider='linked'`,[slot.generation]);
+    // At most one lookup per person each day, and only for people already in this number's inbox.
+    workerHooks.needsPerson = async (slot, phone) => {
+      const line = await lineOf(slot);
+      if (!line || !digits(phone)) return false;
+      return !!await db.one(`select 1 as ok from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id
+        where k.phone=$1 and coalesce(e.number_id,c.number_id)=$2 and e.last_in_at is not null
+        and not exists (select 1 from wa_names w where w.number_id=$2 and w.phone=$1 and w.checked_at>$3) limit 1`,
+        [phone,line.id,new Date(+now()-86400000).toISOString()]);
+    };
+    workerHooks.person = async (slot, { phone, name, saved, photo }) => {
+      const line = await lineOf(slot);
+      if (!line || !digits(phone)) return;
+      const label = String(name || '').slice(0,80);
+      const picture = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,40000}$/.test(photo || '') ? photo : '';
+      await db.query(`insert into wa_names(number_id,phone,name,photo,checked_at) values($1,$2,$3,$4,$5) on conflict(number_id,phone)
+        do update set name=case when $3='' then wa_names.name else $3 end,photo=$4,checked_at=$5`,[line.id,phone,label,picture,now().toISOString()]);
+      // Only a name the owner saved becomes the customer's name. A public WhatsApp name is shown, not stored as verified.
+      if (saved && label) await db.query("update contacts set name=$2 where phone=$1 and coalesce(name,'')=''",[phone,label]);
+    };
     workerHooks.inbound = async (slot, { from, body, id, timestamp, media }) => {
       const line = await db.one(`select n.* from numbers n join linked_slots l on l.uid=n.managed_by and l.phone=n.phone
         where l.generation=$1 and l.state='ready' and n.provider='linked'`,[slot.generation]);
@@ -790,7 +811,8 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/conversations\/(\d+)$/, async ([id]) => {
       const ctx = await context(id);
-      return { enrollment: ctx.enrollment, contact: ctx.contact, campaign: ctx.campaign, number: publicNumber(ctx.number), messages: ctx.history,
+      const person = await db.one('select name,photo from wa_names where number_id=$1 and phone=$2', [ctx.number.id, ctx.contact.phone]);
+      return { enrollment: ctx.enrollment, contact: { ...ctx.contact, name: ctx.contact.name || person?.name || '', photo: person?.photo || '' }, campaign: ctx.campaign, number: publicNumber(ctx.number), messages: ctx.history,
         draft: await db.one(`select m.*, $2::text as provider from messages m where enrollment_id=$1 and status in ('draft','approved','sending','unconfirmed') order by id desc limit 1`, [id,ctx.number.provider]) || null };
     }],
     ['POST', /^\/api\/numbers$/, async (_, b) => {
@@ -987,9 +1009,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       await db.query(`update enrollments set status=case when last_in_at is not null and (last_out_at is null or last_in_at>last_out_at) then 'replied' when last_out_at is null then 'pending' else 'sent' end where id=$1 and status='drafted'`, [m.enrollment_id]);
       return { ok: true };
     }],
-    ['GET', /^\/api\/conversations$/, (_, b, user) => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign, c.type campaign_type, n.id number_id, n.label number_label, n.phone number_phone,
+    ['GET', /^\/api\/conversations$/, (_, b, user) => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, coalesce(nullif(k.name,''),w.name,'') as name, coalesce(w.photo,'') as photo, k.company, k.phone, k.opted_out, c.name campaign, c.type campaign_type, n.id number_id, n.label number_label, n.phone number_phone,
       (select body from messages where enrollment_id=e.id and status in ('sent','received') order by (kind<>'import') desc, case when kind='import' then sent_at end desc, id desc limit 1) last_message
-      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) where (n.managed_by is null or n.managed_by=$1) and (e.last_out_at is not null or e.last_in_at is not null or exists (select 1 from messages m where m.enrollment_id=e.id and m.kind='import'))
+      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) left join wa_names w on w.number_id=n.id and w.phone=k.phone where (n.managed_by is null or n.managed_by=$1) and (e.last_out_at is not null or e.last_in_at is not null or exists (select 1 from messages m where m.enrollment_id=e.id and m.kind='import'))
       order by coalesce(e.last_in_at, e.last_out_at, (select max(sent_at) from messages m where m.enrollment_id=e.id and m.kind='import')) desc limit 300`, [sender(user)])],
     ['POST', /^\/api\/conversations\/import$/, async (_, b) => importChat(b)],
     ['POST', /^\/api\/conversations\/(\d+)\/reply$/, async ([id], b) => {

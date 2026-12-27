@@ -1,6 +1,6 @@
 import { seal } from '../src/linked.js';
 
-export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save, now = () => new Date(), capacity = 4 }) {
+export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save, lookup, now = () => new Date(), capacity = 4 }) {
   const running = new Map();
   const attempts = new Map();
   let ended = false;
@@ -106,6 +106,10 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save,
         const from = jid.split('@')[0];
         const body = String(msg.body || '').slice(0,8000);
         await hooks.inbound(slot,{ from,id:msg.id._serialized,body,timestamp:msg.timestamp,media:msg.type!=='chat' });
+        // A missing name or photo must never affect the message itself.
+        if (lookup) await (async () => {
+          if (await hooks.needsPerson(slot,from)) await hooks.person(slot,{ phone:from,...await lookup(client,msg) });
+        })().catch(() => console.error('Could not read a contact name or photo.'));
       } catch {
         // Avoid logging private messages. Stop automatic replies until reviewed.
         await db.query("update numbers set auto_reply=false where managed_by=$1 and provider='linked' and phone=$2",[slot.uid,slot.phone]).catch(failed);

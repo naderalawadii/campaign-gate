@@ -10,6 +10,7 @@ import { validKey } from '../src/linked.js';
 import { newToken } from '../src/auth.js';
 import { runtime } from './runtime.js';
 import { sessionStore } from './sessions.js';
+import { lookup } from './people.js';
 import { workerLease } from './lease.js';
 import { checkBrowser, containBrowserError, sessionRoot } from './startup.js';
 
@@ -47,6 +48,7 @@ export async function startWorker(root) {
         webVersionCache:{type:'none'},
         puppeteer:{ ...browser }
       }),
+      lookup,
       renderQR: code => QRCode.toDataURL(code,{ width:320,margin:4 }),
       save:sessions ? generation => sessions.save(generation) : undefined,
       cleanup: async generation => {

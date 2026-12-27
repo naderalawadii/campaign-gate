@@ -85,6 +85,8 @@ const extensions = `
 create table if not exists cg_vault(id int primary key, proof text not null);
 alter table users add column if not exists permissions text not null default '[]';
 alter table linked_slots add column if not exists slot smallint not null default 1;
+alter table wa_names add column if not exists photo text not null default '';
+alter table wa_names add column if not exists checked_at timestamptz;
 drop table if exists linked_sessions;
 create table if not exists linked_session_files(generation text not null, path text not null, digest text not null, data bytea not null,
   saved_at timestamptz not null, primary key(generation,path));
