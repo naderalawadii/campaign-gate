@@ -29,6 +29,7 @@ alter table campaigns add column if not exists conditions text not null default 
 alter table campaigns add column if not exists number_ids text not null default '[]';
 alter table campaigns add column if not exists template text not null default '';
 alter table campaigns add column if not exists followup_template text not null default '';
+alter table campaigns add column if not exists topic text not null default '';
 alter table enrollments add column if not exists number_id int;
 alter table numbers add column if not exists provider text not null default 'manual';
 alter table numbers add column if not exists phone_number_id text not null default '';

@@ -28,7 +28,12 @@ export function createWhatsApp(fetchFn = fetch) {
     async templates(number, version) {
       const data = await call(`${BASE}/${version}/${number.waba_id}/message_templates?fields=name,language,status,category,components&limit=100`, number);
       return (data.data || []).filter(t => t.status === 'APPROVED').map(t => ({ name: t.name, lang: t.language, category: t.category,
-        body: t.components?.find(c => c.type === 'BODY')?.text || '' })).filter(t => t.body);
+        body: t.components?.find(c => c.type === 'BODY')?.text || '',
+        buttons: t.components?.find(c => c.type === 'BUTTONS')?.buttons?.map(b => b.text) || [] })).filter(t => t.body);
+    },
+    // Sends one template to Meta for review.
+    async createTemplate(number, version, template) {
+      return (await call(`${BASE}/${version}/${number.waba_id}/message_templates`, number, template)).status || 'PENDING';
     },
     // Finishes Meta's Embedded Signup: the short-lived code becomes a business token, and the app subscribes to the account.
     async signup({ version, appId, appSecret, code, wabaId }) {

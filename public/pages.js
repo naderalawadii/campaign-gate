@@ -24,9 +24,10 @@ function approval(m, done) {
 }
 
 // Pick one of the approved templates for first contact and for follow-up, and say what fills each variable.
-const PARAMS = [['first_name', 'الاسم الأول'], ['name', 'الاسم كامل'], ['company', 'الشركة'], ['title', 'المسمى'], ['city', 'المدينة']];
+const PARAMS = [['first_name', 'الاسم الأول'], ['name', 'الاسم كامل'], ['company', 'الشركة'], ['title', 'المسمى'], ['city', 'المدينة'], ['topic', 'موضوع الحملة']];
 async function templatePicker(c, numberId) {
   const list = await api(`templates/${numberId}`);
+  const topic = h('input', { value: c.topic || '', maxlength: 120, placeholder: 'مثال: لقاء المبيعات الشهري يوم الخميس' });
   const slot = (label, saved) => {
     const chosen = saved ? JSON.parse(saved) : null;
     const pick = select([['', 'من غير'], ...list.map((t, i) => [String(i), `${t.name} (${t.lang})`])], chosen ? String(list.findIndex(t => t.name === chosen.name && t.lang === chosen.lang)) : '');
@@ -36,15 +37,15 @@ async function templatePicker(c, numberId) {
       const t = list[pick.value];
       const n = t ? new Set(t.body.match(/\{\{\d+\}\}/g) || []).size : 0;
       params = Array.from({ length: n }, (_, i) => select(PARAMS, chosen?.params[i] || (i ? 'company' : 'first_name')));
-      box.replaceChildren(...(t ? [h('p', { class: 'muted' }, t.body), ...params.map((p, i) => field(`المتغير ${i + 1}`, p))] : []));
+      box.replaceChildren(...(t ? [h('p', { class: 'muted' }, t.body), ...(t.buttons?.length ? [h('p', { class: 'muted' }, 'أزرار الرد: ' + t.buttons.join(' | '))] : []), ...params.map((p, i) => field(`المتغير ${i + 1}`, p))] : []));
     };
     pick.addEventListener('change', paint); paint();
     return { node: h('div', {}, field(label, pick), box), value: () => list[pick.value] ? { ...list[pick.value], params: params.map(p => p.value) } : null };
   };
   const first = slot('قالب أول رسالة', c.template), follow = slot('قالب المتابعة', c.followup_template);
   return { node: h('div', { 'data-tour': 'templates' }, h('h2', {}, 'القوالب المعتمدة'), h('p', { class: 'muted' }, 'WhatsApp بيسمح ببدء المحادثة بقالب معتمد بس. قالب أول رسالة لازم يكون فيه طريقة الإيقاف.'),
-    list.length ? [first.node, follow.node] : tag('مفيش قوالب معتمدة: اعمل قالب في WhatsApp Manager', 'warn')),
-    save: () => api(`campaigns/${c.id}/templates`, 'PUT', { template: first.value(), followup_template: follow.value() }) };
+    list.length ? [field('موضوع الحملة (بيملا متغير الموضوع)', topic), first.node, follow.node] : tag('مفيش قوالب معتمدة: اعمل قالب في WhatsApp Manager', 'warn')),
+    save: () => api(`campaigns/${c.id}/templates`, 'PUT', { template: first.value(), followup_template: follow.value(), topic: topic.value }) };
 }
 
 pages.queue = async () => {

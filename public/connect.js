@@ -113,6 +113,21 @@ function modelsCard(settings, providers) {
       btn('اختبر الاتصال', async () => { await save(); toast('شغال: ' + (await api('llm/test', 'POST', {})).reply.slice(0, 80)); })));
 }
 
+// Submits the ready-made reply-button templates to Meta for review.
+async function starterForm(number) {
+  const { company } = await api('settings');
+  const fields = { prefix: input('', { dir: 'ltr', placeholder: 'company_name' }), sender: input('', { placeholder: 'اسمك' }),
+    company: input(company || '', { placeholder: 'اسم الشركة' }), footer: input('', { maxlength: 60, placeholder: 'اختياري: شعار قصير' }) };
+  const out = h('div');
+  drawer('قوالب جاهزة بأزرار رد', h('div', {},
+    h('p', { class: 'muted' }, '7 قوالب للناس اللي بينكم تواصل، كلها بزرار "إيقاف الرسائل". Meta بتراجعها قبل ما تظهر في الحملات.'),
+    field('اسم مختصر للقوالب (إنجليزي)', fields.prefix), field('اسم المرسل', fields.sender), field('اسم الشركة', fields.company), field('سطر أسفل الرسالة', fields.footer),
+    btn('قدمها لـ Meta', async () => {
+      const { results } = await api(`numbers/${number.id}/templates`, 'POST', Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])));
+      out.replaceChildren(...results.map(r => h('p', { class: 'muted' }, `${r.name}: ${r.error || r.status}`)));
+    }, 'go', 'check'), out));
+}
+
 function addNumber() {
   let mode = '';
   const box = h('div');
@@ -212,6 +227,7 @@ pages.settings = async () => {
   const body = {
     numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
       tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'),
+      n.provider === 'cloud' && btn('قوالب جاهزة', () => starterForm(n), 'sm'),
       n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'))),
       !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
       card('استقبال الردود (Cloud API)', h('p', { class: 'muted' }, 'حط الرابط ده في إعدادات Webhook للتطبيق واشترك في حقل messages.'), h('p', { dir: 'ltr' }, (location.protocol === 'https:' ? location.origin : 'https://your-domain') + '/webhook'),

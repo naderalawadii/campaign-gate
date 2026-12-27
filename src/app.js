@@ -9,6 +9,7 @@ import { createSync, composioSender } from './sync.js';
 import * as learn from './learn.js';
 import { EVENTS, FIELDS, parseObject, runAutomation } from './automations.js';
 import { createWhatsApp, validSignature, renderTemplate } from './whatsapp.js';
+import { starterTemplates } from './starter.js';
 
 export const DEFAULTS = {
   company: '', offer: '', audience: '', market: 'مصر', tone: 'عربي مصري مهني وودود، جمل قصيرة', language: 'العربية (مصري)',
@@ -183,7 +184,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     if (needsTemplate(ctx)) {
       const template = templateFor(ctx);
       if (!template) return { enrollmentId, skipped: ['اختار قالب معتمد للحملة (مطلوب خارج نافذة 24 ساعة)'] };
-      const rendered = renderTemplate(template, ctx.contact) || null;
+      const rendered = renderTemplate(template, { ...ctx.contact, topic: ctx.campaign.topic });
       if (!rendered) return { enrollmentId, skipped: ['بيانات العميل ناقصة لمتغيرات القالب'] };
       return { enrollmentId, messageId: await saveDraft(enrollmentId, rendered.body, ctx.history.length === 0, 'template'), warnings: guard.checkContent(rendered.body) };
     }
@@ -232,7 +233,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     if (await checkQuality(ctx.number, s.graph_version) === 'RED') { await pauseNumber(ctx.number.id, 'تقييم جودة الرقم أحمر'); fail('الرقم اتوقف: تقييم جودته أحمر في Meta', 422); }
     const template = m.kind === 'template' ? templateFor(ctx) : null;
     if (m.kind === 'template' && !template) fail('القالب اتشال من الحملة، ارفض وجهز من جديد', 422);
-    const rendered = template && renderTemplate(template, ctx.contact);
+    const rendered = template && renderTemplate(template, { ...ctx.contact, topic: ctx.campaign.topic });
+    // What goes out must be what was approved, even if the contact or the campaign topic changed since.
+    if (template && rendered?.body !== body) fail('بيانات الرسالة اتغيرت بعد تجهيزها: ارفضها وجهز من جديد', 422);
     const payload = template
       ? { type: 'template', template: { name: template.name, language: { code: template.lang },
           ...(rendered.values.length && { components: [{ type: 'body', parameters: rendered.values.map(text => ({ type: 'text', text })) }] }) } }
@@ -576,6 +579,19 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const n = await db.one(`select * from numbers where id=$1 and provider in ('cloud','composio')`, [id]) || fail('الرقم ده مش مربوط للإرسال المباشر');
       try { return await senderFor(n).templates(n, (await settings()).graph_version); } catch (e) { return fail(e.message, 502); }
     }],
+    ['POST', /^\/api\/numbers\/(\d+)\/templates$/, async ([id], b) => {
+      const n = await db.one(`select * from numbers where id=$1 and provider='cloud'`, [id]) || fail('الرقم ده مش مربوط بـ Cloud API');
+      const clean = (v, max) => String(v || '').replace(/[\s{}]+/g, ' ').trim().slice(0, max);
+      const input = { prefix: clean(b.prefix, 30).toLowerCase().replace(/[^a-z0-9]+/g, '_'), sender: clean(b.sender, 60), company: clean(b.company, 60), footer: clean(b.footer, 60) };
+      if (!input.prefix || !input.sender || !input.company) fail('اكتب الاسم المختصر (بالإنجليزي) واسم المرسل واسم الشركة');
+      const version = (await settings()).graph_version;
+      const results = [];
+      for (const t of starterTemplates(input)) {
+        try { results.push({ name: t.name, status: await senderFor(n).createTemplate(n, version, t) }); } catch (e) { results.push({ name: t.name, error: e.message }); }
+      }
+      await db.log('templates_submitted', { numberId: n.id, results });
+      return { results };
+    }],
     ['POST', /^\/api\/numbers\/(\d+)\/pause$/, async ([id], b) => publicNumber(await db.one('update numbers set paused=$2 where id=$1 returning *', [id, Boolean(b.paused)]))],
     ['POST', /^\/api\/contacts\/import$/, async (_, b) => {
       const rows = parseCsv(b.csv || '');
@@ -615,15 +631,17 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['PUT', /^\/api\/campaigns\/(\d+)\/templates$/, async ([id], b) => {
       const clean = t => {
         if (!t) return '';
-        const params = (t.params || []).filter(p => ['name', 'first_name', 'company', 'title', 'city'].includes(p));
+        const params = (t.params || []).filter(p => ['name', 'first_name', 'company', 'title', 'city', 'topic'].includes(p));
         const count = new Set(String(t.body || '').match(/\{\{\d+\}\}/g) || []).size;
         if (!t.name || !t.lang || !t.body) fail('القالب ناقص');
         if (count !== params.length) fail(`القالب فيه ${count} متغير، حدد لكل واحد بيانه`);
-        return JSON.stringify({ name: t.name, lang: t.lang, body: t.body, params });
+        return JSON.stringify({ name: t.name, lang: t.lang, body: t.body, params, buttons: (t.buttons || []).map(String).slice(0, 10) });
       };
       const first = clean(b.template), follow = clean(b.followup_template);
-      if (first && !/إيقاف|ايقاف|stop/i.test(JSON.parse(first).body)) fail('قالب أول رسالة لازم يكون فيه طريقة الإيقاف (كلمة إيقاف أو STOP)');
-      await db.query('update campaigns set template=$2, followup_template=$3 where id=$1', [id, first, follow]);
+      if (first && !/إيقاف|ايقاف|stop/i.test([JSON.parse(first).body, ...JSON.parse(first).buttons].join(' '))) fail('قالب أول رسالة لازم يكون فيه طريقة الإيقاف (كلمة إيقاف أو STOP)');
+      // One line only: Meta refuses line breaks inside a variable.
+      const topic = b.topic === undefined ? null : String(b.topic).replace(/\s+/g, ' ').trim().slice(0, 120);
+      await db.query('update campaigns set template=$2, followup_template=$3, topic=coalesce($4,topic) where id=$1', [id, first, follow, topic]);
       return { ok: true };
     }],
     // How many contacts fit the conditions, before saving or enrolling.
