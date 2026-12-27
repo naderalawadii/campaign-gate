@@ -309,3 +309,26 @@ body.modal-open{overflow:hidden}
 :root.device-phone .fields{grid-template-columns:minmax(0,1fr)}
 :root.device-phone .two{grid-template-columns:minmax(0,1fr)}
 :root.device-phone input,:root.device-phone select,:root.device-phone textarea{font-size:16px}
+
+
+/* Simple first-use sign-in: installation owner vs team member. */
+.login{width:min(440px,100%);margin:min(8vh,70px) auto 36px}
+.login .card{padding:clamp(20px,4vw,32px);border:1px solid var(--line)}
+.login .logo{padding:0 0 16px;margin-bottom:14px}
+.login .logo img{width:46px;height:46px}
+.login .login-title{font-size:24px;margin-bottom:2px}
+.login .login-language{justify-content:flex-end;margin-bottom:12px}
+.login-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:18px 0 12px}
+.login-modes .chip{min-height:48px;padding:9px 8px;white-space:normal;text-align:center}
+.login .login-team[hidden]{display:none!important}
+.login-team{gap:0}
+.login-help{margin-bottom:12px;min-height:38px}
+.login .btn.go{width:100%;min-height:48px}
+.login .login-optional{margin:12px 0}
+.login-links{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.login-links a{color:var(--mint);text-decoration:underline;text-underline-offset:4px}
+@media(max-width:520px){
+ .login{padding:12px;margin:12px auto 32px}
+ .login .card{padding:20px 16px}
+ .login .login-modes{gap:6px}
+}

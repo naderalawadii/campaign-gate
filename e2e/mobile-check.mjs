@@ -60,6 +60,16 @@ try {
     }
     await page.close();
   }
+  // Login screen should not force owner users to type email and workspace.
+  {
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    await page.goto('http://127.0.0.1:8766',{waitUntil:'networkidle'});
+    await page.getByRole('button',{name:/عضو الفريق|Team member/}).click();
+    assert.equal(await page.locator('.login-team').isVisible(),true);
+    await page.getByRole('button',{name:/مالك النسخة|Installation owner/}).click();
+    assert.equal(await page.locator('.login-team').isVisible(),false);
+    await page.close();
+  }
   // True server response (not demo) must explain why QR cannot pair before a worker exists.
   {
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});

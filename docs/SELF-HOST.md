@@ -1,10 +1,10 @@
 # Campaign Gate by Nader Al-Awadi
 
-**نسخة تجريبية للمراجعة · Preview for evaluation**
+**نسخة تجريبية Self-Hosted · Beta**
 
 ## ابدأ من جهازك
 
-1. نزّل الكود من فرع المراجعة أو نسخة معتمدة. ثبّت Node.js 24. افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على Linux وmacOS. الأوامر المكافئة بالأسفل. التثبيت الأول يحتاج الإنترنت لتنزيل حزم npm.
+1. **Windows:** اقرأ [دليل Windows السهل](WINDOWS.md). نزّل ZIP من main واستخرجه وافتح Start.cmd؛ هيجهّز Node 24 والحزم تلقائيًا بدون Git. **macOS/Linux:** استخدم Node 24 وشغّل sh Start.command من فولدر المشروع. التثبيت الأول يحتاج الإنترنت.
 2. اختار العربي أو الإنجليزي، ثم قاعدة محلية أو رابط PostgreSQL لقاعدة جديدة مخصصة لك. حدّد البورت وكلمة مرور المالك. اختيار QR يثبّت حزم إضافية ويتطلب مسار Chrome أو Chromium. ما تربطش رقم حقيقي في تجربة التثبيت.
 3. افتح عنوان اللوحة الظاهر في الطرفية. اسم المساحة الأولى `main`. سيب الإيميل فاضي للمالك واكتب كلمة المرور. احفظ نسخة مشفرة من `.env` خارج الجهاز وخارج Git. الملف فيه مفاتيح الاستعادة. ما تشاركوش مع فريقك أو الدعم.
 4. معالج الإعداد بيعرض ١٢ خطوة. اختبر التخزين، اكتب بيانات الشركة، أضف اللوجو بجوار هوية المنتج، واختار مزوّد الذكاء الاصطناعي وأرقام واتساب وحسابات الربط الخاصة بك. افتح التجربة المعزولة قبل استخدام بيانات حقيقية. شاشة التقرير بتراجع وجود الإعدادات. الاتصال الحقيقي لكل مزوّد يحتاج تجربة منفصلة.
@@ -18,7 +18,7 @@ npm start
 
 ## Local installation
 
-Use Node.js 24 and run the commands above in a new checkout. On Windows open `Start.cmd`. On macOS or Linux use `sh Start.command`. The guided installer checks free space, write access, port availability, password confirmation and database initialization. On subsequent runs use `npm start`. The launcher preserves existing configuration. If setup reports a database error after writing `.env`, correct the connection in that file and restart. Never discard a working deployment's keys.
+On Windows, download and extract the official ZIP, then double-click Start.cmd from the project folder. The launcher can install Node.js 24 automatically. See [Windows easy setup](WINDOWS.md). On macOS/Linux, use Node 24 and run sh Start.command from the project folder. The guided installer checks free space, write access, port availability, password confirmation and database initialization. On subsequent runs use `npm start`. The launcher preserves existing configuration. If setup reports a database error after writing `.env`, correct the connection in that file and restart. Never discard a working deployment's keys.
 
 Open the printed loopback URL. Leave email blank for the owner, use `main` for the initial workspace and complete the 12-step checklist. Add your company logo alongside the original branding. The practice demo uses local synthetic fixtures. The final report checks configuration, not live delivery. If the server is offline, stored browser UI alone cannot send or retrieve data.
 

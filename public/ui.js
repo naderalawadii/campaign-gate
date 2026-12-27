@@ -154,28 +154,80 @@ function login() {
     Object.assign(state,{page:'home',demo:false,token:''});
     stored.set('');
   }
-  const email = input('', { type: 'email', autocomplete: 'username', dir: 'ltr' }), pass = input('', { type: 'password', autocomplete: 'current-password' });
-  const space=input(workspace,{dir:'ltr',maxlength:32,autocomplete:'off'});
-  const enter = async () => {
-    if(!slugOK(space.value.trim())) return toast(tr('راجع اسم المساحة','Check workspace name'));
-    workspace=space.value.trim();
-    sessionStorage.setItem('workspace',workspace);
-    if (email.value.trim()) {
-      const res = await fetch(workspacePrefix()+'/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.value, password: pass.value }) });
-      const data = await res.json();
-      if (!res.ok) return toast(caption(data.error));
-      state.token = data.token;
-    } else state.token = pass.value;
-    stored.set(state.token); await render();
+  let mode='owner';
+  const email=input('',{type:'email',autocomplete:'username',dir:'ltr',placeholder:'name@company.com',required:true});
+  const pass=input('',{type:'password',autocomplete:'current-password',required:true});
+  const space=input(workspace,{dir:'ltr',maxlength:32,autocomplete:'off',placeholder:'main'});
+  const roleHelp=h('p',{class:'muted login-help'},
+    tr('استخدم كلمة مرور المالك اللي اخترتها وقت تثبيت نسختك الخاصة.','Use the owner password created when you installed your own copy.'));
+  const ownerButton=h('button',{class:'chip on',type:'button',onclick:()=>switchMode('owner')},
+    tr('مالك النسخة','Installation owner'));
+  const teamButton=h('button',{class:'chip',type:'button',onclick:()=>switchMode('team')},
+    tr('عضو الفريق','Team member'));
+  const teamFields=h('div',{class:'login-team stack'},
+    field(tr('اسم مساحة الشركة','Company workspace'),space),
+    field(tr('بريدك الإلكتروني','Work email'),email));
+  const passwordField=field(tr('كلمة مرور المالك','Owner password'),pass);
+  function switchMode(value){
+    mode=value;
+    ownerButton.classList.toggle('on',mode==='owner');
+    teamButton.classList.toggle('on',mode==='team');
+    ownerButton.setAttribute('aria-pressed',String(mode==='owner'));
+    teamButton.setAttribute('aria-pressed',String(mode==='team'));
+    teamFields.hidden=mode==='owner';
+    passwordField.querySelector('span').textContent=mode==='owner'
+      ? tr('كلمة مرور المالك','Owner password') : tr('كلمة المرور','Password');
+    roleHelp.textContent=mode==='owner'
+      ? tr('استخدم كلمة المرور اللي اخترتها وقت تثبيت نسختك الخاصة.','Use the owner password created when you installed your own copy.')
+      : tr('اطلب اسم المساحة والإيميل وكلمة المرور من مسؤول شركتك.','Ask your company admin for your workspace, email and password.');
+  }
+  const enter=async()=>{
+    if(!pass.value.trim()) return toast(tr('اكتب كلمة المرور','Enter your password'));
+    if(mode==='team'){
+      if(!slugOK(space.value.trim())) return toast(tr('راجع اسم مساحة الشركة','Check the workspace name'));
+      if(!email.value.trim() || !email.checkValidity()) return toast(tr('اكتب إيميل صحيح','Enter a valid email'));
+      workspace=space.value.trim();
+      sessionStorage.setItem('workspace',workspace);
+      const response=await fetch(workspacePrefix()+'/api/login',{
+        method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({email:email.value.trim(),password:pass.value})
+      });
+      const data=await response.json();
+      if(!response.ok) return toast(caption(data.error));
+      state.token=data.token;
+    }else{
+      workspace='main';
+      sessionStorage.setItem('workspace','main');
+      state.token=pass.value;
+    }
+    stored.set(state.token);
+    await render();
   };
-  pass.addEventListener('keydown', e => e.key === 'Enter' && enter().catch(() => {}));
-  document.getElementById('app').replaceChildren(h('div', { class: 'login stack' },
-    card(null, h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), tr('بوابة الحملات','Campaign Gate')),
-      h('div',{class:'row'},h('small',{dir:'ltr'},'Campaign Gate by Nader Al-Awadi'),languageButton()),
-      field(tr('مساحة العمل','Workspace'),space),field(tr('الإيميل (لأعضاء الفريق، والمالك يسيبه فاضي)','Team email (leave blank for owner)'), email), field(tr('كلمة السر أو ADMIN_TOKEN','Password or ADMIN_TOKEN'), pass),
-      h('div', { class: 'row' }, btn(tr('دخول','Sign in'), enter, 'go'), !standalone() && btn('ثبت التطبيق', installApp, '', 'upload'), btn(tr('جرب العرض التفاعلي','Interactive demo'), () => enterDemo(true), '', 'play')))), me());
+  switchMode('owner');
+  pass.addEventListener('keydown',e=>{if(e.key==='Enter') enter().catch(err=>toast(err.message));});
+  const links=h('div',{class:'login-links'},
+    h('p',{class:'muted'},tr('لسه ما ثبتّش نسختك؟ كل شركة بتشغّل نسختها بحساباتها وبياناتها الخاصة.',
+      'New here? Every company installs its own copy with its own accounts and data.')),
+    h('a',{href:'https://github.com/naderalawadii/campaign-gate/blob/main/docs/WINDOWS.md',
+      target:'_blank',rel:'noopener noreferrer'},
+      tr('دليل تثبيت Windows المبسط','Easy Windows installation guide')));
+  document.getElementById('app').replaceChildren(h('div',{class:'login stack'},
+    card(null,
+      h('div',{class:'logo'},h('img',{src:asset('/icon.svg'),alt:''}),
+        h('div',{},'Campaign Gate',h('small',{},'by Nader Al-Awadi'))),
+      h('div',{class:'row login-language'},languageButton()),
+      h('h1',{class:'login-title'},tr('أهلًا بيك','Welcome back')),
+      h('p',{class:'muted'},tr('اختار نوع حسابك علشان تدخل من غير إعدادات معقدة.',
+        'Choose your account type to sign in without technical settings.')),
+      h('div',{class:'login-modes',role:'group','aria-label':tr('نوع الحساب','Account type')},
+        ownerButton,teamButton),
+      roleHelp,teamFields,passwordField,
+      btn(tr('دخول للوحة','Sign in'),enter,'go','check'),
+      h('div',{class:'row login-optional'},
+        !standalone()&&btn(tr('ثبت التطبيق','Install app'),installApp,'sm','upload'),
+        btn(tr('جرب الديمو','Try demo'),()=>enterDemo(true),'sm','play')),
+      links)), me());
 }
-
 async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; resetDemo(); await go('home'); startTour(); }
 
 function start() {
