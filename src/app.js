@@ -591,6 +591,11 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const warning = provider === 'cloud' ? await subscribeReplies(row) : '';
       return { ...publicNumber(row), ...(warning && { warning }) };
     }],
+    ['POST', /^\/api\/numbers\/(\d+)\/label$/, async ([id], b) => {
+      const label = String(b.label || '').trim().slice(0, 60) || fail('اكتب اسم الرقم');
+      const n = await db.one('update numbers set label=$2 where id=$1 returning *', [id, label]) || fail('الرقم مش موجود', 404);
+      return publicNumber(n);
+    }],
     ['POST', /^\/api\/numbers\/(\d+)\/subscribe$/, async ([id]) => {
       const n = await db.one(`select * from numbers where id=$1 and provider='cloud'`, [id]) || fail('الرقم ده مش مربوط بـ Cloud API');
       const warning = await subscribeReplies(n);
@@ -740,9 +745,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       await db.query(`update enrollments set status=case when last_in_at is not null and (last_out_at is null or last_in_at>last_out_at) then 'replied' when last_out_at is null then 'pending' else 'sent' end where id=$1 and status='drafted'`, [m.enrollment_id]);
       return { ok: true };
     }],
-    ['GET', /^\/api\/conversations$/, () => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign,
+    ['GET', /^\/api\/conversations$/, () => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign, n.id number_id, n.label number_label, n.phone number_phone,
       (select body from messages where enrollment_id=e.id and status in ('sent','received') order by id desc limit 1) last_message
-      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id where e.last_out_at is not null or e.last_in_at is not null order by coalesce(e.last_in_at,e.last_out_at) desc limit 300`)],
+      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) where e.last_out_at is not null or e.last_in_at is not null order by coalesce(e.last_in_at,e.last_out_at) desc limit 300`)],
     ['POST', /^\/api\/conversations\/(\d+)\/reply$/, async ([id], b) => {
       return receive(id, String(b.text || '').trim() || fail('الصق رد العميل'));
     }],

@@ -78,7 +78,7 @@ async function demoApi(path, method, body) {
     db.messages.push(m); enrollment.status = 'drafted';
     return { messageId: m.id };
   };
-  const conversation = e => { const c = by('contacts', e.contact_id); return { id: e.id, status: e.status, name: c.name, company: c.company, phone: c.phone, opted_out: c.opted_out, campaign: by('campaigns', e.campaign_id).name, last_message: msgs(e.id).at(-1)?.body }; };
+  const conversation = e => { const c = by('contacts', e.contact_id), n = by('numbers', e.number_id || by('campaigns', e.campaign_id).number_id); return { number_id: n.id, number_label: n.label, number_phone: n.phone, id: e.id, status: e.status, name: c.name, company: c.company, phone: c.phone, opted_out: c.opted_out, campaign: by('campaigns', e.campaign_id).name, last_message: msgs(e.id).at(-1)?.body }; };
 
   if (root === 'settings') { if (method === 'PUT') { const { llm_api_key, composio_api_key, wa_app_secret, ...rest } = body; Object.assign(db.settings, rest); if (llm_api_key) db.settings.llm_key_saved = true; if (wa_app_secret) db.settings.wa_secret_saved = true; } return clone(db.settings); }
   if (root === 'me' && rawId === 'profile') { db.myProfile = body; return {}; }
@@ -128,6 +128,7 @@ async function demoApi(path, method, body) {
   if (root === 'providers') return clone(DEMO_PROVIDERS);
   if (root === 'llm' && rawId === 'models') return { models: [] };
   if (root === 'llm') return { reply: rawId === 'preview' ? 'سؤال في محله. قبل ما أقترح حاجة: الفريق كام شخص، وبتقيسوا المتابعة إزاي؟' : 'تمام (رد تجريبي)' };
+  if (root === 'numbers' && action === 'label') { if (!body.label?.trim()) throw new Error('اكتب اسم الرقم'); by('numbers', id).label = body.label.trim(); return {}; }
   if (root === 'numbers') {
     if (post && action === 'pause') { by('numbers', id).paused = body.paused; return {}; }
     if (post && action === 'subscribe') return { ok: true };

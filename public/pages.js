@@ -69,10 +69,13 @@ function bookMeeting(conversation, contact) {
 pages.inbox = async () => {
   const all = await api('conversations');
   const filters = { all: ['الكل', () => true], replied: ['محتاجة رد', c => c.status === 'replied' || c.status === 'drafted'], won: ['تحقق الهدف', c => c.status === 'won'] };
-  const list = all.filter(filters[state.filter || 'all'][1]);
+  const lines = [...new Map(all.map(c => [c.number_id, c.number_label]))];
+  const line = lines.some(([id]) => id === state.line) ? state.line : 0;
+  const list = all.filter(filters[state.filter || 'all'][1]).filter(c => !line || c.number_id === line);
   const current = list.find(c => c.id === state.conv) || list[0];
   const title = head('المحادثات', 'كل عميل ومحادثته في مكان واحد',
-    h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k }) }, label))));
+    h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k }) }, label)),
+      lines.length > 1 && [[0, 'كل الأرقام'], ...lines].map(([id, label]) => h('button', { class: 'chip' + (line === id ? ' on' : ''), onclick: () => go('inbox', { line: id, conv: 0 }) }, label))));
   if (!current) return [title, card(null, empty('مفيش محادثات هنا. أول ما تبعت رسالة هتظهر.', btn('طابور الموافقات', () => go('queue'), 'go')))];
   const d = await api(`conversations/${current.id}`);
   const inbound = d.campaign.type === 'inbound';
@@ -87,7 +90,7 @@ pages.inbox = async () => {
   };
   return [title, h('div', { class: 'inbox' },
     h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onclick: () => go('inbox', { conv: c.id }) },
-      h('b', {}, c.name || c.phone), h('span', {}, c.last_message || ''), tag(c.opted_out ? 'طلب الإيقاف' : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
+      h('b', {}, c.name || c.phone), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? 'طلب الإيقاف' : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
     h('div', { class: 'pane thread' },
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
       h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : [reply,

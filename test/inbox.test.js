@@ -37,6 +37,8 @@ test('a new number gets a conversation, may be answered for 24 hours after appro
   let [conv] = (await call('conversations')).data;
   assert.deepStrictEqual([conv.name, conv.phone, conv.status, conv.last_message], ['سارة', '201022222222', 'drafted', 'صباح الخير']);
   assert.deepStrictEqual((await call('campaigns')).data, []);
+  assert.strictEqual((await call('numbers/1/label', 'POST', { label: 'رقم المبيعات' })).status, 200);
+  assert.strictEqual((await call('conversations')).data[0].number_label, 'رقم المبيعات');
   const contact = (await call('contacts')).data[0];
   assert.deepStrictEqual([contact.consent_source, contact.consent_date, contact.source_type], ['', '', 'Inbound']);
 

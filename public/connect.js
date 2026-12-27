@@ -128,6 +128,13 @@ async function starterForm(number) {
     }, 'go', 'check'), out));
 }
 
+function renameNumber(number) {
+  const label = input(number.label, { maxlength: 60, placeholder: 'مثال: رقم المبيعات' });
+  let close;
+  close = drawer('اسم الرقم', h('div', {}, h('p', { class: 'muted', dir: 'ltr' }, number.phone), field('الاسم اللي هيظهر على المحادثات', label),
+    btn('احفظ الاسم', async () => { await api(`numbers/${number.id}/label`, 'POST', { label: label.value }); close(); toast('الاسم اتغير'); await render(); }, 'go', 'check')));
+}
+
 function addNumber() {
   let mode = '';
   const box = h('div');
@@ -227,6 +234,7 @@ pages.settings = async () => {
   const body = {
     numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
       tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'),
+      btn('غير الاسم', () => renameNumber(n), 'sm'),
       n.provider === 'cloud' && btn('قوالب جاهزة', () => starterForm(n), 'sm'),
       n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'))),
       !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
