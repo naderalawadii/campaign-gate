@@ -25,9 +25,9 @@ function reveal(key, slot) {
 
 export function linkedRoutes({ db, now, fail, key }) {
   return [
-    ['GET', /^\/api\/linked$/, async (_, b, user) => {
+    ['GET', /^\/api\/linked(?:\/([1-4]))?$/, async ([slot='1'], b, user) => {
       if (!validKey(key)) return { state: 'disabled' };
-      const row = await db.one('select * from linked_slots where uid=$1', [sender(user)]);
+      const row = await db.one('select * from linked_slots where uid=$1 and slot=$2', [sender(user),slot]);
       if (!row) return { state: 'off' };
       let { state } = row;
       if (state === 'ready' && !online(row, now())) state = 'offline';
@@ -35,18 +35,18 @@ export function linkedRoutes({ db, now, fail, key }) {
       const qr = state === 'qr' && row.qr && now() < new Date(row.expires) ? reveal(key, row) : '';
       return { state, qr, phone: row.phone, last_seen: row.seen_at };
     }],
-    ['POST', /^\/api\/linked$/, async (_, b, user) => {
+    ['POST', /^\/api\/linked(?:\/([1-4]))?$/, async ([slot='1'], b, user) => {
       const uid = sender(user);
       if (b.action === 'disconnect') {
-        await db.query("update linked_slots set state='closing',qr='' where uid=$1 and state<>'off'", [uid]);
-        await db.query("update numbers set auto_reply=false,paused=true where provider='linked' and managed_by=$1", [uid]);
+        const current = await db.one("update linked_slots set state='closing',qr='' where uid=$1 and slot=$2 and state<>'off' returning phone", [uid,slot]);
+        await db.query("update numbers set auto_reply=false,paused=true where provider='linked' and managed_by=$1 and phone=$2", [uid,current?.phone || '']);
         return { ok: true };
       }
       if (!validKey(key)) fail('خدمة الربط مش مفعلة على السيرفر', 503);
       if (b.action !== 'pair' || b.accept !== true) fail('راجع تنبيه الخصوصية ومخاطر الربط الأول');
-      const row = await db.one(`insert into linked_slots(uid,generation,state,started) values($1,$2,'pending',$3)
-        on conflict(uid) do update set state='pending', generation=$2, started=$3, qr='',phone='',seen_at=null
-        where linked_slots.state in ('off','failed','expired') returning uid`, [uid, randomUUID(), now().toISOString()]);
+      const row = await db.one(`insert into linked_slots(uid,generation,state,started,slot) values($1,$2,'pending',$3,$4)
+        on conflict(uid,slot) do update set state='pending', generation=$2, started=$3, qr='',phone='',seen_at=null
+        where linked_slots.state in ('off','failed','expired') returning uid`, [uid, randomUUID(), now().toISOString(),slot]);
       if (!row) fail('افصل الجلسة الحالية الأول', 409);
       return { ok: true };
     }],

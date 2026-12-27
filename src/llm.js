@@ -30,33 +30,33 @@ export const PROVIDERS = {
 };
 
 // A provider's environment key is only ever sent to that provider's own address.
-const keyFor = (p, apiKey, baseUrl) => apiKey || (p.env && (!baseUrl || baseUrl === p.base) ? process.env[p.env] : '') || '';
+const keyFor = (p, apiKey, baseUrl, useEnv) => apiKey || (useEnv && p.env && (!baseUrl || baseUrl === p.base) ? process.env[p.env] : '') || '';
 
 // The models the account can use right now, asked from the provider itself.
-export async function listModels({ provider, apiKey, baseUrl }) {
+export async function listModels({ provider, apiKey, baseUrl, useEnv=true }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error('مزود غير معروف');
-  const key = keyFor(p, apiKey, baseUrl);
+  const key = keyFor(p, apiKey, baseUrl, useEnv);
   if (!key && !p.keyless) throw new Error('احفظ مفتاح المزود الأول');
   const [url, headers] = provider === 'anthropic' ? ['https://api.anthropic.com/v1/models?limit=100', { 'x-api-key': key, 'anthropic-version': '2023-06-01' }]
     : provider === 'gemini' ? ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': key }]
     : [`${(baseUrl || p.base || '').replace(/\/+$/, '')}/models`, key ? { authorization: `Bearer ${key}` } : {}];
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  const res = await fetch(url, { redirect:'error', headers, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`خطأ من مزود الموديل ${res.status}`);
   const d = await res.json();
   return (d.data || d.models || []).map(m => String(m.id || m.name || '').replace(/^models\//, '')).filter(Boolean).sort();
 }
 
-export async function complete({ provider = 'anthropic', model, apiKey, baseUrl, system, prompt }) {
+export async function complete({ provider = 'anthropic', model, apiKey, baseUrl, useEnv=true, system, prompt }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error('مزود غير معروف');
-  const m = model || process.env.LLM_MODEL || p.model;
+  const m = model || (useEnv && process.env.LLM_MODEL) || p.model;
   if (!m) throw new Error('اكتب اسم الموديل في الإعدادات');
-  const key = keyFor(p, apiKey, baseUrl);
+  const key = keyFor(p, apiKey, baseUrl, useEnv);
   if (!key && !p.keyless) throw new Error(`حط مفتاح المزود في الإعدادات أو ${p.env} في ملف .env`);
   const post = async (url, headers, body) => {
-    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error(`خطأ من مزود الموديل ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const res = await fetch(url, { redirect:'error', method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw Object.assign(new Error(`Model provider HTTP ${res.status}`),{retryable:res.status===429 || res.status>=500});
     return res.json();
   };
   let text;

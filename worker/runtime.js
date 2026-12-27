@@ -20,7 +20,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
     }
     await cleanup(slot.generation);
     await db.query("update linked_slots set state=$2,qr='',seen_at=null where generation=$1",[slot.generation,state]);
-    await db.query("update numbers set paused=true,auto_reply=false where managed_by=$1 and provider='linked'",[slot.uid]);
+    await db.query("update numbers set paused=true,auto_reply=false where managed_by=$1 and provider='linked' and phone=$2",[slot.uid,slot.phone]);
     await db.query("update messages set status='draft',automatic=false,error='الجلسة اتقفلت، راجع الرسالة' where dispatch_generation=$1 and status='approved'",[slot.generation]);
   }
 
@@ -77,7 +77,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
         await hooks.inbound(slot,{ from,id:msg.id._serialized,body,timestamp:msg.timestamp,media:msg.type!=='chat' });
       } catch {
         // Avoid logging private messages. Stop automatic replies until reviewed.
-        await db.query("update numbers set auto_reply=false where managed_by=$1 and provider='linked'",[slot.uid]).catch(failed);
+        await db.query("update numbers set auto_reply=false where managed_by=$1 and provider='linked' and phone=$2",[slot.uid,slot.phone]).catch(failed);
         await db.log('linked_inbound_attention',{ uid:slot.uid }).catch(failed);
       }
     });
@@ -87,7 +87,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
   async function tick() {
     await db.query(`update messages set status='unconfirmed',error='راجع واتساب قبل أي محاولة جديدة'
       where status='sending' and dispatch_generation is not null and dispatch_at<$1`, [new Date(+now()-120000).toISOString()]);
-    const rows = await db.query(`select l.*, (l.uid=0 or (u.active and u.role in ('manager','agent'))) as allowed
+    const rows = await db.query(`select l.*, (l.uid=0 or (u.active and u.role in ('manager','agent','admin','sales'))) as allowed
       from linked_slots l left join users u on u.id=l.uid where l.state in ('pending','qr','ready','closing') order by l.started`);
     for (const slot of rows) {
       const item = running.get(slot.generation);
@@ -95,7 +95,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
       if (item?.failed || (item && !item.active && +now()-item.launched>180000)) { await close(slot,'failed'); continue; }
       if (slot.state!=='ready' && expires(slot)) { await close(slot,'expired'); continue; }
       if (!item) {
-        if (running.size < capacity) start(slot);
+        if (typeof capacity === "function" ? capacity() : running.size < capacity) start(slot);
         continue;
       }
       if (item.active && item.client.pupBrowser?.connected===false) { await close(slot,'failed'); continue; }
@@ -117,7 +117,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
       } finally { item.busy=false; }
     }
   }
-  return { tick, stop:async () => {
+  return { tick, size:()=>running.size, stop:async () => {
     const clients = [...running.values()];
     running.clear();
     await Promise.allSettled(clients.map(i=>destroy(i.client)));

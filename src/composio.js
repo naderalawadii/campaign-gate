@@ -4,10 +4,10 @@ const EXECUTE = 'https://backend.composio.dev/api/v3.1/tools/execute/';
 
 export function createComposio(fetchFn = fetch) {
   async function call(key, path, body) {
-    const res = await fetchFn(BASE + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(30000),
+    const res = await fetchFn(BASE + path, { redirect:'error', method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(30000),
       headers: { 'x-api-key': key, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error?.message || data.message || `Composio HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`Composio HTTP ${res.status}`);
     return data;
   }
   let cache = { key: '', at: 0, items: [] };
@@ -16,11 +16,11 @@ export function createComposio(fetchFn = fetch) {
     async execute(key, user, tool, args) {
       let res;
       try {
-        res = await fetchFn(EXECUTE + tool, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'x-api-key': key, 'content-type': 'application/json' },
+        res = await fetchFn(EXECUTE + tool, { redirect:'error', method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'x-api-key': key, 'content-type': 'application/json' },
           body: JSON.stringify({ user_id: user, version: 'latest', arguments: args }) });
       } catch (e) { throw Object.assign(new Error(`مفيش رد من Composio: ${e.message}`), { definite: false }); }
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || d.successful === false) throw Object.assign(new Error(String(d.error?.message || d.error || `Composio HTTP ${res.status}`).slice(0, 300)), { definite: res.status < 500 });
+      if (!res.ok || d.successful === false) throw Object.assign(new Error(`Composio action failed (HTTP ${res.status})`), { definite: res.status < 500 });
       return d.data || {};
     },
     async toolkits(key) {

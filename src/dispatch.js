@@ -26,7 +26,7 @@ export function createDispatch({ db, context, settings, gate, fail, now, markSen
   }
 
   async function queue(m,ctx,body,automatic=false) {
-    const slot = await db.one('select * from linked_slots where uid=$1 and phone=$2',[ctx.number.managed_by,ctx.number.phone]);
+    const slot = await db.one('select * from linked_slots where uid=$1 and phone=$2 and state=\'ready\'',[ctx.number.managed_by,ctx.number.phone]);
     if (!online(slot,now())) fail('الرقم مش متصل، راجع الربط',409);
     const reasons = await check(ctx,m,body,await settings(),automatic);
     if (reasons.length) fail(reasons.join('، '),422);

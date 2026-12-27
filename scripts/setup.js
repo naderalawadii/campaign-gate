@@ -1,0 +1,66 @@
+import {randomBytes} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {writeFile,access,statfs,constants} from 'node:fs/promises';
+import {createInterface} from 'node:readline/promises';
+import {Writable} from 'node:stream';
+import {createServer} from 'node:net';
+import {spawnSync} from 'node:child_process';
+import {openDb} from '../src/db.js';
+
+process.umask(0o077);
+const key=()=>randomBytes(32).toString('hex');
+let hide=false;
+const output=new Writable({write(chunk,_,cb){ if (!hide) process.stdout.write(chunk);cb(); }});
+const rl=createInterface({input:process.stdin,output,terminal:true});
+const ask=async (prompt,secret=false)=>{
+  process.stdout.write(prompt+' ');
+  hide=secret;
+  const result=await rl.question('');
+  hide=false;
+  if(secret) console.log();
+  return result.trim();
+};
+try {
+  console.log('Campaign Gate by Nader Al-Awadi');
+  const en=(await ask('1 العربية   2 English')).startsWith('2');
+  const t=(ar,enText)=>en?enText:ar;
+  if (+process.versions.node.split('.')[0]<24) throw Error('Node.js 24+');
+  if (existsSync('.env')) throw Error(t('ملف الإعداد موجود. شغّل npm start أو راجع دليل الترقية.','Existing .env preserved. Run npm start or follow the upgrade guide.'));
+  await access('.',constants.W_OK);
+  const fs=await statfs('.');
+  if (fs.bsize*fs.bavail<300*1024*1024) throw Error(t('وفّر ٣٠٠ ميجا على الأقل','Free at least 300 MB'));
+  const mode=await ask(t('١ للجهاز أو ٢ لقاعدة PostgreSQL خارجية (اكتب 1 أو 2)','1 Local database   2 External PostgreSQL (Neon, Supabase, VPS)'));
+  if (!['1','2'].includes(mode)) throw Error('1 / 2');
+  const url=mode==='2'?await ask('DATABASE_URL',true):'';
+  if (mode==='2' && !/^postgres(ql)?:\/\/[^\s"'#]+$/.test(url)) throw Error('Use a URL-encoded PostgreSQL connection string');
+  if (!url && existsSync('./data/PG_VERSION')) throw Error('Existing database. Restore your .env first.');
+  const port=Number(await ask(t('البورت المحلي [3000]','Local port [3000]'))||3000);
+  if (!Number.isInteger(port)||port<1||port>65535) throw Error('Invalid port');
+  await new Promise((ok,fail)=>{
+    const probe=createServer().once('error',()=>fail(Error(t('البورت مشغول، اختار رقم تاني','Port busy. Choose another port.'))));
+    probe.listen(port,'127.0.0.1',()=>probe.close(ok));
+  });
+  const password=await ask(t('كلمة دخول المالك من 16 حرف إنجليزي ورقم ورمز من -_.!@','Owner password, 16+ characters using a-z A-Z 0-9 -_.!@'),true);
+  if(!/^[a-zA-Z0-9_.!@-]{16,128}$/.test(password) || password!==await ask(t('أعد كتابة كلمة الدخول','Repeat password'),true))
+    throw Error(t('راجع كلمة الدخول وتطابقها','Check password length, characters and confirmation'));
+  const qr=await ask(t('خدمة QR غير رسمية وقد يتقيد الحساب. تحتاج Chrome وحزم npm إضافية. للتثبيت اكتب QR أو اضغط Enter للتخطي','Unofficial QR risks account restriction. Requires Chrome and extra npm packages. Type QR to install or Enter to skip'));
+  let chrome='';
+  if(qr==='QR') {
+    chrome=await ask(t('مسار ملف تشغيل Chrome أو Chromium','Full path to Chrome or Chromium'));
+    if (!chrome || chrome.includes('"')) throw Error('Check Chrome path');
+    await access(chrome,constants.X_OK);
+    const result=spawnSync('npm',['ci','--prefix','worker','--omit=optional','--ignore-scripts'],{stdio:'inherit',shell:process.platform==='win32'});
+    if(result.status!==0) throw Error('Worker install failed');
+  }
+  if(url && await ask(t('استخدم قاعدة مخصصة وفارغة. اكتب YES لإنشاء الجداول','Use a dedicated empty database. Type YES to create tables'))!=='YES') throw Error('Cancelled');
+  const dataKey=key();
+  const env=`BACKUP_KEY=${key()}\nADMIN_TOKEN=${password}\nDATA_KEY=${dataKey}\nDATABASE_URL=${url}\nPORT=${port}\nNODEJS_HELPERS=0\n${chrome?'LINKED_KEY='+key()+'\nEMBED_WORKER=yes\nCHROME_PATH="'+chrome+'"\n':''}`;
+  await writeFile('.env',env,{mode:0o600,flag:'wx'});
+  try {
+    const db=await openDb({url,dataDir:'./data',key:dataKey,freshOnly:true});
+    await db.one('select 1');
+    await db.close();
+  } catch { throw Error(t('تعذّر فتح القاعدة. احتفظ بملف .env وراجع الاتصال والمفتاح قبل إعادة التشغيل','Database unavailable. Preserve .env and check URL, permissions and key before retrying.')); }
+  console.log(t('احفظ نسخة من .env مشفّرة في مكان منفصل. شغّل npm start ثم افتح','Keep an encrypted copy of .env separately. Run npm start and open'),`http://127.0.0.1:${port}/#setup`);
+} catch(e) {console.error(e.message);process.exitCode=1;}
+finally {rl.close();}

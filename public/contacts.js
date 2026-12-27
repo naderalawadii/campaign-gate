@@ -11,7 +11,7 @@ const SIZES = ['1-10', '11-50', '51-200', '201-500', 'أكتر من 500'];
 
 function drawer(title, ...kids) {
   const close = () => box.remove();
-  const box = h('div', { class: 'drawer', onclick: e => e.target === box && close() }, h('section', {}, h('div', { class: 'top' }, h('h1', {}, title), h('div', { class: 'actions' }, btn('إغلاق', close, 'sm', 'x'))), kids));
+  const box = h('div', { class: 'drawer', onclick: e => e.target === box && close() }, h('section', {}, h('div', { class: 'top' }, h('h1', {}, title), h('div', { class: 'actions' }, btn(caption('إغلاق'), close, 'sm', 'x'))), kids));
   document.querySelector('.drawer')?.remove();
   document.body.append(box);
   return close;
@@ -20,26 +20,26 @@ function drawer(title, ...kids) {
 function leadForm(lead = {}) {
   const inputs = {};
   const text = (k, label, attrs) => field(label, (inputs[k] = input(lead[k], attrs)));
-  const choose = (k, label, options) => field(label, (inputs[k] = select([['', 'اختار'], ...options.map(o => [o, o])], lead[k] || '')));
-  const type = select([['', 'اختار'], ...Object.keys(SOURCES).map(o => [o, o])], lead.source_type || '');
-  const channel = select([['', 'اختار']]);
-  const fillChannels = () => { channel.replaceChildren(...['', ...(SOURCES[type.value] || [])].map(o => h('option', { value: o }, o || 'اختار'))); channel.value = lead.source_channel || ''; };
+  const choose = (k, label, options) => field(label, (inputs[k] = select([['', caption('اختار')], ...options.map(o => [o, caption(o)])], lead[k] || '')));
+  const type = select([['', caption('اختار')], ...Object.keys(SOURCES).map(o => [o, caption(o)])], lead.source_type || '');
+  const channel = select([['', caption('اختار')]]);
+  const fillChannels = () => { channel.replaceChildren(...['', ...(SOURCES[type.value] || [])].map(o => h('option', { value: o }, caption(o) || caption('اختار')))); channel.value = lead.source_channel || ''; };
   type.addEventListener('change', fillChannels); fillChannels();
   inputs.source_type = type; inputs.source_channel = channel;
   const form = h('div', {},
-    h('h2', {}, 'البيانات الأساسية'), h('div', { class: 'fields' }, text('name', 'الاسم'), text('phone', 'رقم واتساب', { dir: 'ltr' }), text('title', 'المسمى الوظيفي'), text('email', 'الإيميل', { dir: 'ltr' }), text('linkedin', 'لينكدإن', { dir: 'ltr' })),
-    h('h2', {}, 'الشركة'), h('div', { class: 'fields' }, text('company', 'اسم الشركة'), choose('industry', 'الصناعة', INDUSTRIES), choose('company_size', 'حجم الشركة', SIZES), text('country', 'الدولة'), text('city', 'المدينة'), text('website', 'الموقع', { dir: 'ltr' })),
-    h('h2', {}, 'المصدر والفرصة'), h('div', { class: 'fields' }, field('نوع المصدر', type), field('القناة', channel), text('interest', 'مهتم بإيه'), text('deal_value', 'قيمة الفرصة المتوقعة', { type: 'number', min: 0 }), choose('stage', 'المرحلة', STAGES), text('segment', 'الشريحة'),
-      h('div', { class: 'wide' }, field('ملاحظات', (inputs.notes = area(lead.notes))))),
-    h('h2', {}, 'دليل الموافقة'), h('p', { class: 'muted' }, 'من غير مصدر وتاريخ الليد بيتسجل بس مش بيتبعتله. داتا الأدوات زي Apollo مش موافقة.'),
-    h('div', { class: 'fields' }, text('consent_source', 'وافق منين'), text('consent_date', 'تاريخ الموافقة', { type: 'date' }), h('div', { class: 'wide' }, text('consent_text', 'نص الموافقة'))));
+    h('h2', {}, caption('البيانات الأساسية')), h('div', { class: 'fields' }, text('name', caption('الاسم')), text('phone', caption('رقم واتساب'), { dir: 'ltr' }), text('title', caption('المسمى الوظيفي')), text('email', caption('الإيميل'), { dir: 'ltr' }), text('linkedin', caption('لينكدإن'), { dir: 'ltr' })),
+    h('h2', {}, caption('الشركة')), h('div', { class: 'fields' }, text('company', caption('اسم الشركة')), choose('industry', caption('الصناعة'), INDUSTRIES), choose('company_size', caption('حجم الشركة'), SIZES), text('country', caption('الدولة')), text('city', caption('المدينة')), text('website', caption('الموقع'), { dir: 'ltr' })),
+    h('h2', {}, caption('المصدر والفرصة')), h('div', { class: 'fields' }, field(caption('نوع المصدر'), type), field(caption('القناة'), channel), text('interest', caption('مهتم بإيه')), text('deal_value', caption('قيمة الفرصة المتوقعة'), { type: 'number', min: 0 }), choose('stage', caption('المرحلة'), STAGES), text('segment', caption('الشريحة')),
+      h('div', { class: 'wide' }, field(caption('ملاحظات'), (inputs.notes = area(lead.notes))))),
+    h('h2', {}, caption('دليل الموافقة')), h('p', { class: 'muted' }, 'من غير مصدر وتاريخ الليد بيتسجل بس مش بيتبعتله. داتا الأدوات زي Apollo مش موافقة.'),
+    h('div', { class: 'fields' }, text('consent_source', caption('وافق منين')), text('consent_date', caption('تاريخ الموافقة'), { type: 'date' }), h('div', { class: 'wide' }, text('consent_text', caption('نص الموافقة')))));
   return { form, read: () => Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value.trim()])) };
 }
 
 function openLead(lead) {
   const { form, read } = leadForm(lead);
-  const close = drawer(lead ? 'تفاصيل الليد' : 'ليد جديد', form, btn('حفظ الليد', async () => {
-    const r = await api('contacts', 'POST', read()); close(); toast(r.eligible ? 'اتحفظ ومؤهل للتواصل' : 'اتحفظ، لكن من غير موافقة'); await render();
+  const close = drawer(lead ? caption('تفاصيل الليد') : caption('ليد جديد'), form, btn(caption('حفظ الليد'), async () => {
+    const r = await api('contacts', 'POST', read()); close(); toast(r.eligible ? caption('اتحفظ ومؤهل للتواصل') : caption('اتحفظ، لكن من غير موافقة')); await render();
   }, 'go', 'check', 'save-lead'));
 }
 
@@ -57,9 +57,9 @@ pages.contacts = async () => {
     state.q = search.value;
     const rows = list.filter(x => (f === 'all' || kind(x) === f) && (!src || x.source_type === src) && `${x.name} ${x.company} ${x.phone}`.includes(search.value));
     body.replaceChildren(...rows.map(x => h('tr', {}, h('td', {}, btn(x.name || x.phone, () => openLead(x), 'sm')), h('td', {}, x.company), h('td', { dir: 'ltr' }, x.phone),
-      h('td', {}, x.source_type ? [tag(x.source_type), ' ', h('span', { class: 'muted' }, x.source_channel)] : h('span', { class: 'muted' }, 'غير محدد')), h('td', {}, x.stage),
-      h('td', {}, kind(x) === 'ok' ? tag(x.consent_source, 'ok') : kind(x) === 'out' ? tag('طلب الإيقاف', 'warn') : tag('من غير موافقة')),
-      h('td', {}, !x.opted_out && btn('إيقاف', async () => { await api(`contacts/${x.id}/opt-out`, 'POST', {}); await render(); }, 'sm')))));
+      h('td', {}, x.source_type ? [tag(x.source_type), ' ', h('span', { class: 'muted' }, x.source_channel)] : h('span', { class: 'muted' }, caption('غير محدد'))), h('td', {}, x.stage),
+      h('td', {}, kind(x) === 'ok' ? tag(x.consent_source, 'ok') : kind(x) === 'out' ? tag(caption('طلب الإيقاف'), 'warn') : tag(caption('من غير موافقة'))),
+      h('td', {}, !x.opted_out && btn(caption('إيقاف'), async () => { await api(`contacts/${x.id}/opt-out`, 'POST', {}); await render(); }, 'sm')))));
   };
   search.addEventListener('input', fill); fill();
 
@@ -68,7 +68,7 @@ pages.contacts = async () => {
     const csv = await blob.text(), lines = csv.trim().split('\n');
     const has = lines[0].toLowerCase().includes('phone');
     preview.replaceChildren(h('p', {}, has ? `الملف فيه ${lines.length - 1} صف` : 'الملف مش بنفس القالب: عمود phone مش موجود'),
-      has ? btn('استيراد الكل', async () => { const r = await api('contacts/import', 'POST', { csv }); toast(`اتسجل ${r.imported}: مؤهل ${r.eligible}، من غير موافقة ${r.noConsent}${r.invalid.length ? '، صفوف غلط ' + r.invalid.join(', ') : ''}`); await render(); }, 'go') : '');
+      has ? btn(caption('استيراد الكل'), async () => { const r = await api('contacts/import', 'POST', { csv }); toast(`اتسجل ${r.imported}: مؤهل ${r.eligible}، من غير موافقة ${r.noConsent}${r.invalid.length ? '، صفوف غلط ' + r.invalid.join(', ') : ''}`); await render(); }, 'go') : '');
   };
   file.addEventListener('change', () => file.files[0] && load(file.files[0]));
   const drop = h('label', { class: 'drop', 'data-tour': 'drop' }, icon('upload'), h('div', {}, 'اسحب ملف CSV هنا أو اضغط للاختيار'), file);
@@ -77,15 +77,15 @@ pages.contacts = async () => {
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); load(e.dataTransfer.files[0]); });
 
   const chips = (current, key, options) => h('div', { class: 'chips' }, options.map(([v, l]) => h('button', { class: 'chip' + (current === v ? ' on' : ''), onclick: () => go('contacts', { [key]: v }) }, l)));
-  return [head('العملاء', 'ارفعهم مرة واحدة أو ضيفهم واحد واحد',
-    btn('نسخ أعمدة القالب', async () => { await navigator.clipboard.writeText(await templateText()); toast('اتنسخت'); }),
-    !state.demo && h('a', { class: 'btn', href: '/leads_template.csv', download: '' }, 'نزل قالب CSV'),
-    state.demo && btn('ارفع ملف تجريبي', async () => { await api('contacts/import', 'POST', { csv: 'demo' }); toast('اتسجل 3 عملاء تجريبيين، واحد منهم من غير موافقة'); await render(); }, '', 'upload', 'demo-import'),
-    btn('من HubSpot أو Sheets', () => go('integrations')),
-    btn('ضيف ليد', () => openLead(), 'go', 'plus', 'add-lead')),
+  return [head(caption('العملاء'), 'ارفعهم مرة واحدة أو ضيفهم واحد واحد',
+    btn(caption('نسخ أعمدة القالب'), async () => { await navigator.clipboard.writeText(await templateText()); toast(caption('اتنسخت')); }),
+    !state.demo && h('a', { class: 'btn', href: '/leads_template.csv', download: '' }, caption('نزل قالب CSV')),
+    state.demo && btn(caption('ارفع ملف تجريبي'), async () => { await api('contacts/import', 'POST', { csv: 'demo' }); toast('اتسجل 3 عملاء تجريبيين، واحد منهم من غير موافقة'); await render(); }, '', 'upload', 'demo-import'),
+    btn(caption('من HubSpot أو Sheets'), () => go('integrations')),
+    btn(caption('ضيف ليد'), () => openLead(), 'go', 'plus', 'add-lead')),
     card(null, drop, preview),
     h('div', { class: 'row', style: 'margin:14px 0' }, h('div', { style: 'flex:1;min-width:220px' }, search),
-      chips(f, 'kind', [['all', `الكل ${list.length}`], ['ok', 'مؤهل'], ['none', 'من غير موافقة'], ['out', 'موقوف']])),
-    h('div', { class: 'row', style: 'margin-bottom:14px' }, chips(src, 'source', [['', 'كل المصادر'], ...Object.keys(SOURCES).map(k => [k, `${k} ${list.filter(x => x.source_type === k).length}`])])),
-    h('div', { class: 'card wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['الاسم', 'الشركة', 'الرقم', 'المصدر', 'المرحلة', 'الموافقة', ''].map(x => h('th', {}, x)))), body), !list.length && empty('لسه مفيش عملاء'))];
+      chips(f, 'kind', [['all', `الكل ${list.length}`], ['ok', caption('مؤهل')], ['none', caption('من غير موافقة')], ['out', caption('موقوف')]])),
+    h('div', { class: 'row', style: 'margin-bottom:14px' }, chips(src, 'source', [['', caption('كل المصادر')], ...Object.keys(SOURCES).map(k => [k, `${k} ${list.filter(x => x.source_type === k).length}`])])),
+    h('div', { class: 'card wrap' }, h('table', {}, h('thead', {}, h('tr', {}, [caption('الاسم'), caption('الشركة'), caption('الرقم'), caption('المصدر'), caption('المرحلة'), caption('الموافقة'), ''].map(x => h('th', {}, x)))), body), !list.length && empty(caption('لسه مفيش عملاء')))];
 };

@@ -75,23 +75,104 @@ create unique index if not exists linked_incoming on messages(wa_id) where wa_id
 create table if not exists sessions (token_hash text primary key, user_id int not null references users(id), expires_at timestamptz not null);
 `;
 
-export async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.DATA_DIR || './data' } = {}) {
-  let query, exec;
+import { randomBytes } from 'node:crypto';
+import { vault } from './vault.js';
+
+export const validSlug = slug => typeof slug==='string' && /^[a-z][a-z0-9-]{0,31}$/.test(slug);
+const extensions = `
+create table if not exists cg_vault(id int primary key, proof text not null);
+alter table users add column if not exists permissions text not null default '[]';
+alter table linked_slots add column if not exists slot smallint not null default 1;
+create unique index if not exists cg_ready on linked_slots(phone) where state='ready';
+`;
+export async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.DATA_DIR || './data',
+  key = process.env.DATA_KEY, previousKey, freshOnly=false } = {}) {
+  if (!url && dataDir==='memory' && !key) key=randomBytes(32).toString('hex');
+  vault(key,'main');
+  let transaction, close;
   if (url) {
     const { default: pg } = await import('pg');
-    const pool = new pg.Pool({ connectionString: url });
-    query = async (sql, params) => (await pool.query(sql, params)).rows;
-    exec = sql => pool.query(sql);
+    const pool = new pg.Pool({ connectionString:url, max:5 });
+    close = ()=>pool.end();
+    transaction = async fn => {
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        const result = await fn(client);
+        await client.query('commit');
+        return result;
+      } catch (err) {
+        await client.query('rollback').catch(()=>{});
+        throw err;
+      } finally { client.release(); }
+    };
   } else {
     const { PGlite } = await import('@electric-sql/pglite');
-    const lite = new PGlite(dataDir === 'memory' ? undefined : dataDir);
-    query = async (sql, params) => (await lite.query(sql, params)).rows;
-    exec = sql => lite.exec(sql);
+    const lite = new PGlite(dataDir==='memory' ? undefined : dataDir);
+    transaction = fn=>lite.transaction(fn);
+    close = ()=>lite.close();
   }
-  await exec(SCHEMA);
-  return {
-    query,
-    one: async (sql, params) => (await query(sql, params))[0],
-    log: (type, data = {}) => query('insert into events(type,data) values($1,$2)', [type, JSON.stringify(data)])
+
+  // Only validated identifiers are interpolated. The search path expires at
+  // commit/rollback even when the next request reuses this pool connection.
+  const scoped = (tx,slug)=>tx.query(`set local search_path to "cg_${slug}", pg_catalog`);
+  const rows = tx=>async (sql,args)=>(await tx.query(sql,args)).rows;
+  const ddl = (tx,sql)=>url ? tx.query(sql) : tx.exec(sql);
+  async function init(tx,slug) {
+    if (!validSlug(slug)) throw Error('Invalid workspace');
+    const q=rows(tx);
+    await q(`create schema if not exists "cg_${slug}"`);
+    await scoped(tx,slug);
+    // Upgrade dedicated legacy installations without leaving data exposed
+    // in public. ALTER TABLE SET SCHEMA also moves owned sequences/indexes.
+    if (slug==='main' && !(await q("select to_regclass('cg_main.settings') as t"))[0].t &&
+        (await q("select (to_regclass('public.linked_slots') is not null or (to_regclass('public.enrollments') is not null and to_regclass('public.wa_names') is not null)) and to_regclass('public.settings') is not null as ok"))[0].ok) {
+      for (const [,name] of SCHEMA.matchAll(/create table if not exists (\w+)/g)) {
+        if ((await q('select to_regclass($1) as t',['public.'+name]))[0].t)
+          await q(`alter table public."${name}" set schema cg_main`);
+      }
+    }
+    await ddl(tx,SCHEMA+extensions);
+    if ((await q("select count(*)::int as n from pg_constraint where conrelid='linked_slots'::regclass and contype='p' and array_length(conkey,1)=1"))[0].n)
+      await ddl(tx,'alter table linked_slots drop constraint linked_slots_pkey, add primary key(uid,slot)');
+    await vault(key,slug).migrate(q,previousKey && vault(previousKey,slug));
+  }
+  const listSql='select slug from cg_main.cg_workspaces order by slug';
+  try {
+    await transaction(async tx=>{
+      const q=rows(tx);
+      if (url) await q('select pg_advisory_xact_lock(791255901)');
+      if (freshOnly && (await q("select to_regclass('cg_main.settings') is not null or to_regclass('public.settings') is not null as occupied"))[0].occupied)
+        throw Error('Existing database. Use upgrade instructions.');
+      await init(tx,'main');
+      await ddl(tx,`create table if not exists cg_workspaces(slug text primary key);
+        insert into cg_workspaces values('main') on conflict do nothing`);
+      for (const {slug} of await q(listSql)) if (slug!=='main') await init(tx,slug);
+    });
+  } catch(e) { await close(); throw e; }
+  const view = slug=>{
+    const v=vault(key,slug);
+    const atomic = fn=>transaction(async tx=>{
+      await scoped(tx,slug);
+      return fn(async (sql,args)=>(await rows(tx)(sql,args)).map(v.decode));
+    });
+    const query=(sql,args)=>atomic(q=>q(sql,args));
+    return {slug,query,atomic,protect:v.protect,
+      one:async (sql,args)=>(await query(sql,args))[0],
+      log:(type,data={})=>query('insert into events(type,data) values($1,$2)',[type,JSON.stringify(data)])};
   };
+  const main=view('main');
+  return Object.assign(main,{close,
+    list:async ()=> (await main.query(listSql)).map(r=>r.slug),
+    workspace:async slug=>validSlug(slug) && await main.one('select slug from cg_workspaces where slug=$1',[slug]) ? view(slug) : null,
+    create:async slug=>{
+      if (!validSlug(slug)) return false;
+      return transaction(async tx=>{
+        if ((await rows(tx)('select to_regnamespace($1) as existing',['"cg_'+slug+'"']))[0].existing) return false;
+        const added=await rows(tx)('insert into cg_main.cg_workspaces values($1) on conflict do nothing returning slug',[slug]);
+        if (!added.length) return false;
+        await init(tx,slug);
+        return true;
+      });
+    }});
 }

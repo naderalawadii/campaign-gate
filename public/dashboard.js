@@ -1,6 +1,6 @@
-const EVENT = { import: 'استيراد عملاء', reply: 'رد من عميل', opt_out: 'طلب إيقاف', handoff_needed: 'محتاج تدخلك', goal_reached: 'تحقق الهدف',
-  lost: 'محادثة اتقفلت', blocked: 'بلوك أو بلاغ', campaign_auto_paused: 'الحماية وقفت حملة', webhook_error: 'مشكلة في Webhook',
-  send_failed: 'رسالة ما اتبعتتش', number_auto_paused: 'الحماية وقفت رقم', inbound_needs_you: 'رسالة محتاجاك', draft_failed: 'الوكيل ما قدرش يجهز رد', meeting_booked: 'اجتماع اتحجز', sync_error: 'مشكلة في المزامنة' };
+const EVENT = { import: caption('استيراد عملاء'), reply: caption('رد من عميل'), opt_out: caption('طلب إيقاف'), handoff_needed: caption('محتاج تدخلك'), goal_reached: caption('تحقق الهدف'),
+  lost: caption('محادثة اتقفلت'), blocked: caption('بلوك أو بلاغ'), campaign_auto_paused: caption('الحماية وقفت حملة'), webhook_error: caption('مشكلة في Webhook'),
+  send_failed: caption('رسالة ما اتبعتتش'), number_auto_paused: caption('الحماية وقفت رقم'), inbound_needs_you: caption('رسالة محتاجاك'), draft_failed: caption('الوكيل ما قدرش يجهز رد'), meeting_booked: caption('اجتماع اتحجز'), sync_error: caption('مشكلة في المزامنة') };
 
 const NS = 'http://www.w3.org/2000/svg';
 function s(tagName, attrs = {}, ...kids) {
@@ -31,7 +31,7 @@ const spark = (values, color) => s('svg', { viewBox: '0 0 200 34', preserveAspec
 
 function trend(days) {
   const max = Math.max(1, ...days.flatMap(d => [d.sent, d.replies]));
-  const svg = s('svg', { viewBox: '0 0 600 190', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'الإرسال والردود بالأيام' });
+  const svg = s('svg', { viewBox: '0 0 600 190', preserveAspectRatio: 'none', role: 'img', 'aria-label': caption('الإرسال والردود بالأيام') });
   for (let i = 0; i < 4; i++) svg.append(s('line', { x1: 0, x2: 600, y1: 10 + i * 56, y2: 10 + i * 56, stroke: 'var(--line)' }));
   svg.append(line(days.map(d => d.sent), '#3ddc97', 600, 180, max), line(days.map(d => d.replies), '#f5b700', 600, 180, max));
   return svg;
@@ -63,15 +63,15 @@ function decisions({ stats, campaigns, numbers, conversations, contacts }) {
   const out = [];
   const add = (title, why, label, page, extra, warn) => out.push({ title, why, label, page, extra, warn });
   const waiting = conversations.filter(c => c.status === 'replied' && !c.opted_out);
-  numbers.filter(n => n.paused || n.quality === 'RED').forEach(n => add(`الرقم «${n.label}» واقف`, 'راجع السبب قبل ما تشغله', 'افتح الحماية', 'protection', {}, true));
-  campaigns.filter(c => c.pause_reason).forEach(c => add(`الحماية وقفت «${c.name}»`, c.pause_reason, 'راجع الحملة', 'campaigns', {}, true));
-  if (waiting.length) add(`${waiting.length} عميل رد ومستني`, 'كل ساعة تأخير بتبرد الفرصة، وبعد 24 ساعة محتاج قالب', 'رد دلوقتي', 'inbox', { filter: 'replied' }, true);
-  if (stats.waiting) add(`${stats.waiting} رسالة مستنية موافقتك`, 'راجعها وابعتها', 'افتح الموافقات', 'queue');
-  campaigns.filter(c => c.contacted >= 10 && c.replied / c.contacted < 0.15).forEach(c => add(`الرد ضعيف في «${c.name}»`, `${pct(c.replied, c.contacted)}% بس ردوا. غير الشريحة أو أول رسالة`, 'عدل الحملة', 'campaigns', { wizard: 3, campaign: c.id }, true));
+  numbers.filter(n => n.paused || n.quality === 'RED').forEach(n => add(`الرقم «${n.label}» واقف`, 'راجع السبب قبل ما تشغله', caption('افتح الحماية'), 'protection', {}, true));
+  campaigns.filter(c => c.pause_reason).forEach(c => add(`الحماية وقفت «${c.name}»`, c.pause_reason, caption('راجع الحملة'), 'campaigns', {}, true));
+  if (waiting.length) add(`${waiting.length} عميل رد ومستني`, 'كل ساعة تأخير بتبرد الفرصة، وبعد 24 ساعة محتاج قالب', caption('رد دلوقتي'), 'inbox', { filter: 'replied' }, true);
+  if (stats.waiting) add(`${stats.waiting} رسالة مستنية موافقتك`, caption('راجعها وابعتها'), caption('افتح الموافقات'), 'queue');
+  campaigns.filter(c => c.contacted >= 10 && c.replied / c.contacted < 0.15).forEach(c => add(`الرد ضعيف في «${c.name}»`, `${pct(c.replied, c.contacted)}% بس ردوا. غير الشريحة أو أول رسالة`, caption('عدل الحملة'), 'campaigns', { wizard: 3, campaign: c.id }, true));
   const good = campaigns.filter(c => c.contacted >= 2 && c.won).sort((a, b) => b.won / b.contacted - a.won / a.contacted)[0];
-  if (good) add(`«${good.name}» أحسن حملة`, `${pct(good.won, good.contacted)}% حققوا الهدف. ضم ليها شريحة شبهها`, 'ضم عملاء', 'campaigns', { wizard: 2, campaign: good.id });
+  if (good) add(`«${good.name}» أحسن حملة`, `${pct(good.won, good.contacted)}% حققوا الهدف. ضم ليها شريحة شبهها`, caption('ضم عملاء'), 'campaigns', { wizard: 2, campaign: good.id });
   const noConsent = contacts.filter(c => !c.opted_out && !(c.consent_source && c.consent_date)).length;
-  if (noConsent) add(`${noConsent} ليد من غير موافقة`, 'مش هيدخلوا أي حملة لحد ما توثق موافقتهم', 'شوفهم', 'contacts', { kind: 'none' });
+  if (noConsent) add(`${noConsent} ليد من غير موافقة`, 'مش هيدخلوا أي حملة لحد ما توثق موافقتهم', caption('شوفهم'), 'contacts', { kind: 'none' });
   return out.slice(0, 6);
 }
 
@@ -92,31 +92,31 @@ pages.home = async () => {
   state.refresh = setTimeout(() => { if (state.page === 'home' && !document.hidden && !document.querySelector('.drawer')) render(); }, 30000);
 
   return h('div', { class: fresh ? 'fresh' : '' },
-    head('لوحة القرار', h('span', {}, h('span', { class: 'live' }), ` مباشر، بيتحدث كل 30 ثانية`),
-      btn('تنزيل النتائج', async () => { if (state.demo) return toast('التنزيل متاح في التشغيل الحقيقي'); const { csv } = await api('export'); h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'results.csv' }).click(); }),
-      btn('حملة جديدة', () => go('campaigns', { wizard: 1 }), 'go', 'plus')),
+    head(caption('لوحة القرار'), h('span', {}, h('span', { class: 'live' }), ` مباشر، بيتحدث كل 30 ثانية`),
+      btn(caption('تنزيل النتائج'), async () => { if (state.demo) return toast('التنزيل متاح في التشغيل الحقيقي'); const { csv } = await api('export'); h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'results.csv' }).click(); }),
+      btn(caption('حملة جديدة'), () => go('campaigns', { wizard: 1 }), 'go', 'plus')),
     h('div', { class: 'kpis', 'data-tour': 'kpis' },
-      kpi('رسائل اتبعتت', 'send', stats.sent, 'آخر 14 يوم', days.map(d => d.sent), '#3ddc97'),
-      kpi('نسبة الرد', 'chat', pct(replied, contacted), `${replied} من ${contacted} عميل`, days.map(d => d.replies), '#f5b700', '%'),
-      kpi('تحقق الهدف', 'check', won, `${pct(won, contacted)}% من اللي اتواصلنا معاهم`),
-      kpi('قيمة الفرص', 'bolt', pipeline, 'مجموع القيمة المسجلة على الليدز')),
-    h('h2', { style: 'margin-top:20px;font-size:17px' }, 'قرارات مطلوبة منك دلوقتي'),
+      kpi(caption('رسائل اتبعتت'), 'send', stats.sent, caption('آخر 14 يوم'), days.map(d => d.sent), '#3ddc97'),
+      kpi(caption('نسبة الرد'), 'chat', pct(replied, contacted), `${replied} من ${contacted} عميل`, days.map(d => d.replies), '#f5b700', '%'),
+      kpi(caption('تحقق الهدف'), 'check', won, `${pct(won, contacted)}% من اللي اتواصلنا معاهم`),
+      kpi(caption('قيمة الفرص'), 'bolt', pipeline, 'مجموع القيمة المسجلة على الليدز')),
+    h('h2', { style: 'margin-top:20px;font-size:17px' }, caption('قرارات مطلوبة منك دلوقتي')),
     h('div', { class: 'decide', 'data-tour': 'decisions' }, actions.length ? actions.map(a => h('div', { class: 'action' + (a.warn ? ' warn' : '') },
-      h('b', {}, a.title), h('span', { class: 'muted' }, a.why), btn(a.label, () => go(a.page, a.extra), 'sm' + (a.warn ? ' go' : '')))) : h('div', { class: 'action' }, h('b', {}, 'كله تمام'), h('span', { class: 'muted' }, 'مفيش حاجة مستنياك'))),
+      h('b', {}, a.title), h('span', { class: 'muted' }, a.why), btn(a.label, () => go(a.page, a.extra), 'sm' + (a.warn ? ' go' : '')))) : h('div', { class: 'action' }, h('b', {}, caption('كله تمام')), h('span', { class: 'muted' }, caption('مفيش حاجة مستنياك')))),
     h('div', { class: 'two' },
       h('div', { class: 'stack' },
-        card('حركة الإرسال والردود', h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'dot', style: 'background:#3ddc97' }), 'اتبعت'), h('span', {}, h('i', { class: 'dot', style: 'background:#f5b700' }), 'ردود')),
+        card(caption('حركة الإرسال والردود'), h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'dot', style: 'background:#3ddc97' }), caption('اتبعت')), h('span', {}, h('i', { class: 'dot', style: 'background:#f5b700' }), caption('ردود'))),
           h('div', { class: 'chartbox' }, trend(days)), h('div', { class: 'row muted', style: 'justify-content:space-between' }, h('span', {}, days[0].day.slice(5)), h('span', {}, days.at(-1).day.slice(5)))),
-        card('أداء الحملات', h('div', { class: 'wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['الحملة', 'الحالة', 'اتواصلنا', 'نسبة الرد', 'الهدف'].map(x => h('th', {}, x)))),
+        card(caption('أداء الحملات'), h('div', { class: 'wrap' }, h('table', {}, h('thead', {}, h('tr', {}, [caption('الحملة'), caption('الحالة'), caption('اتواصلنا'), caption('نسبة الرد'), caption('الهدف')].map(x => h('th', {}, x)))),
           h('tbody', {}, campaigns.map(c => h('tr', {}, h('td', {}, c.name), h('td', {}, tag(STATUS[c.status], c.status === 'active' ? 'ok' : '')), h('td', {}, String(c.contacted)),
             h('td', {}, h('div', { class: 'row' }, h('div', { class: 'meter', style: 'width:80px' }, h('i', { style: `width:${pct(c.replied, c.contacted)}%` })), `${pct(c.replied, c.contacted)}%`)), h('td', {}, String(c.won)))))))),
         card('الليدز جاية منين وأنهي مصدر بيكسب', h('div', { class: 'donut' }, donut(stats.sources),
-          h('div', { class: 'wrap', style: 'flex:1' }, h('table', {}, h('thead', {}, h('tr', {}, ['المصدر', 'ليدز', 'ردوا', 'كسبنا'].map(x => h('th', {}, x)))),
+          h('div', { class: 'wrap', style: 'flex:1' }, h('table', {}, h('thead', {}, h('tr', {}, [caption('المصدر'), caption('ليدز'), caption('ردوا'), caption('كسبنا')].map(x => h('th', {}, x)))),
             h('tbody', {}, stats.sources.map((r, i) => h('tr', {}, h('td', {}, h('i', { class: 'dot', style: `background:${SHADES[i % SHADES.length]}` }), r.source), h('td', {}, String(r.contacts)), h('td', {}, String(r.replied)), h('td', {}, String(r.won)))))))))),
       h('div', { class: 'stack' },
-        card('قمع التحويل', h('div', { class: 'funnel' }, bar('كل الليدز', contacts.length, contacts.length), bar('اتواصلنا معاهم', contacted, contacts.length), bar('ردوا', replied, contacts.length), bar('حققوا الهدف', won, contacts.length))),
-        card('استهلاك الأرقام النهارده', h('div', { class: 'gauges' }, numbers.map(n => h('div', {}, ring(n.sent_today, n.daily_cap), h('div', {}, n.label), tag(n.paused ? 'واقف' : 'شغال', n.paused ? 'warn' : 'ok'))))),
-        card('مين رد وماحدش رد عليه', conversations.filter(c => c.status === 'replied' || c.status === 'drafted').slice(0, 5).map(c => h('button', { class: 'conv', onclick: () => go('inbox', { conv: c.id }) }, h('b', {}, c.name || c.phone), h('span', {}, c.last_message || '')))),
-        card(h('span', {}, h('span', { class: 'live' }), ' آخر النشاط'), stats.events.slice(0, 6).map(e => h('div', { class: 'list-row' }, tag(EVENT[e.type] || e.type, e.type.includes('paused') || e.type === 'send_failed' ? 'warn' : ''),
+        card(caption('قمع التحويل'), h('div', { class: 'funnel' }, bar(caption('كل الليدز'), contacts.length, contacts.length), bar(caption('اتواصلنا معاهم'), contacted, contacts.length), bar(caption('ردوا'), replied, contacts.length), bar(caption('حققوا الهدف'), won, contacts.length))),
+        card(caption('استهلاك الأرقام النهارده'), h('div', { class: 'gauges' }, numbers.map(n => h('div', {}, ring(n.sent_today, n.daily_cap), h('div', {}, n.label), tag(n.paused ? caption('واقف') : caption('شغال'), n.paused ? 'warn' : 'ok'))))),
+        card(caption('مين رد وماحدش رد عليه'), conversations.filter(c => c.status === 'replied' || c.status === 'drafted').slice(0, 5).map(c => h('button', { class: 'conv', onclick: () => go('inbox', { conv: c.id }) }, h('b', {}, c.name || c.phone), h('span', {}, c.last_message || '')))),
+        card(h('span', {}, h('span', { class: 'live' }), caption(' آخر النشاط')), stats.events.slice(0, 6).map(e => h('div', { class: 'list-row' }, tag(EVENT[e.type] || e.type, e.type.includes('paused') || e.type === 'send_failed' ? 'warn' : ''),
           h('span', { class: 'muted' }, new Date(e.created_at).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))))))));
 };

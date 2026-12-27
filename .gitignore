@@ -6,3 +6,9 @@ data/
 .vercel/
 .wwebjs_auth/
 .wwebjs_cache/
+
+backups/
+*.cgbackup
+
+*.cg-lock/
+*.staging/

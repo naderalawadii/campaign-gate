@@ -17,3 +17,9 @@ Sending and consent rules:
 - Default to review. An authorized sender may opt into AI replies only to fresh inbound messages, within 24 hours. Never automate campaign initiation, follow-ups, pasted messages or history.
 - Cloud API requires approved templates outside the service window. Linked campaigns allow one documented introduction, with tighter caps and no unsolicited follow-up.
 The owner may make limits stricter.
+
+Self-hosting:
+- Keep Campaign Gate by Nader Al-Awadi, the portrait, attribution, palette and fonts. A company logo may be added alongside.
+- Use createPlatform for HTTP. Use the workspace DB supplied to each handler or worker, never a global client.
+- Keep all customer credentials per workspace. Protect new credential fields at rest. Do not log passwords, QR payloads, access tokens or message text.
+- Read docs/SELF-HOST.md before migration or recovery. A PR is not approval for a production deploy or real sends.

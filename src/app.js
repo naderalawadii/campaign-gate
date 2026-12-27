@@ -12,9 +12,11 @@ import { parseChat, toInstant } from './chat.js';
 import * as learn from './learn.js';
 import { EVENTS, FIELDS, parseObject, runAutomation } from './automations.js';
 import { createWhatsApp, validSignature, renderTemplate } from './whatsapp.js';
+import { generate, primary } from './model-policy.js';
 import { starterTemplates } from './starter.js';
 
 export const DEFAULTS = {
+  setup_done:'', local_only:'',fallback_provider:'',fallback_model:'',fallback_key:'',fallback_enabled:'',
   company: '', offer: '', audience: '', market: 'مصر', tone: 'عربي مصري مهني وودود، جمل قصيرة', language: 'العربية (مصري)',
   instructions: '', knowledge: '', booking_link: '', opt_out_line: 'لو مش حابب تستقبل رسايل مني ابعت "إيقاف".',
   country_code: '20', timezone: 'Africa/Cairo', provider: 'anthropic', model: '', llm_base_url: '', llm_api_key: '', webhook_url: '',
@@ -34,13 +36,15 @@ const publicNumber = ({ access_token, ...n }) => ({ ...n, token_saved: Boolean(a
 export function createApp({ db, token, llm = complete, now = () => new Date(), whatsapp = createWhatsApp(), composio = createComposio(), models = listModels, linkedKey = process.env.LINKED_KEY, workerHooks }) {
   if (!token || token.length < 12) throw new Error('ADMIN_TOKEN must be at least 12 characters');
 
-  const settings = async () => ({ ...DEFAULTS, ...Object.fromEntries((await db.query('select * from settings')).map(r => [r.key, r.value])) });
+  const settings = async () => ({ ...DEFAULTS, composio_user:db.slug==='main'?'company':'cg-'+db.slug, ...Object.fromEntries((await db.query('select * from settings')).map(r => [r.key, r.value])) });
 
   // Keys and secrets are write-only: they are never sent back to the browser.
   const publicSettings = async (user = { role: 'owner' }) => {
-    const { llm_api_key, wa_app_secret, composio_api_key, ...rest } = await settings();
-    if (user.role !== 'owner') { delete rest.wa_verify_token; delete rest.webhook_url; }
-    return { ...rest, llm_key_saved: Boolean(llm_api_key), wa_secret_saved: Boolean(wa_app_secret), composio_key_saved: Boolean(composio_api_key) };
+    const { llm_api_key, wa_app_secret, composio_api_key, fallback_key, ...rest } = await settings();
+    rest.wa_verify_saved=Boolean(rest.wa_verify_token);
+    rest.webhook_saved=Boolean(rest.webhook_url);
+    delete rest.wa_verify_token; delete rest.webhook_url;
+    return { ...rest, fallback_saved:Boolean(fallback_key), llm_key_saved: Boolean(llm_api_key), wa_secret_saved: Boolean(wa_app_secret), composio_key_saved: Boolean(composio_api_key) };
   };
 
   // The company knowledge the owner filled in, as plain lines for the model.
@@ -50,9 +54,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   const profileText = s => { try { return describe(JSON.parse(s.profile || '{}')).slice(0, 12000); } catch { return ''; } };
 
   const me = async user => ({ id: sender(user), name: user.id ? user.name : (await settings()).owner_name, email: user.id ? user.email : (await settings()).owner_email,
-    role: user.role, roleName: auth.ROLES[user.role], builtIn: !user.id });
+    role: user.role, workspace:db.slug, roleName: auth.ROLES[user.role], builtIn: !user.id });
 
-  const ask = (s, input) => llm({ provider: s.provider, model: s.model, apiKey: s.llm_api_key, baseUrl: s.llm_base_url, ...input });
+  const ask = (s, input) => generate(llm,s,input);
 
   const sync = createSync({ composio, db, settings });
   const viaComposio = composioSender(sync);
@@ -89,7 +93,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     const { webhook_url } = await settings();
     // Awaited so that serverless hosts do not cut it off.
     if (/^https:\/\//.test(webhook_url)) {
-      await fetch(webhook_url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, data }), signal: AbortSignal.timeout(8000) })
+      await fetch(webhook_url, { method: 'POST', redirect:'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, data }), signal: AbortSignal.timeout(8000) })
         .catch(e => db.log('webhook_error', { message: e.message }));
     }
   }
@@ -517,10 +521,16 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         select $1,$2,'cloud',$3::int,$4,$5,$6,10 where not exists (select 1 from numbers where phone_number_id=$4 and phone<>$2)
         on conflict(phone) do update set access_token=$6,label=$1 where numbers.managed_by=$3 and numbers.provider='cloud'
           and numbers.phone_number_id=$4 and numbers.waba_id=$5 returning *`,
-        [String(b.label || phone).slice(0,60),phone,sender(user),credentials.phone_number_id,credentials.waba_id,credentials.access_token]);
+        [String(b.label || phone).slice(0,60),phone,sender(user),credentials.phone_number_id,credentials.waba_id,db.protect('access_token',credentials.access_token)]);
       if (!row) fail('الرقم مربوط بالفعل', 409);
       return { ...publicNumber(row), warning: await subscribeReplies(row) };
     }],
+    ['POST', /^\/api\/storage-check$/, async () => db.atomic(async query=>{
+      await query('create temporary table cg_probe (value int) on commit drop');
+      const [row]=await query('insert into cg_probe values(1) returning value');
+      if(row.value!==1) fail('Storage check failed',503);
+      return {ok:true};
+    })],
     ['GET', /^\/api\/settings$/, (_, __, user) => publicSettings(user)],
     ['GET', /^\/api\/me$/, (_, __, user) => me(user)],
     ['PUT', /^\/api\/me$/, async (_, b, user) => {
@@ -540,19 +550,19 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       return { ok: true };
     }],
     ['POST', /^\/api\/logout$/, async (_, __, user) => { if (user.session) await db.query('delete from sessions where token_hash=$1', [user.session]); return { ok: true }; }],
-    ['GET', /^\/api\/team$/, () => db.query('select id,name,email,role,active,created_at from users order by id')],
+    ['GET', /^\/api\/team$/, () => db.query('select id,name,email,role,active,created_at,permissions from users order by id')],
     ['POST', /^\/api\/team$/, async (_, b) => {
       const email = String(b.email || '').trim().toLowerCase();
       if (!String(b.name || '').trim() || !/^\S+@\S+\.\S+$/.test(email)) fail('الاسم والإيميل مطلوبين');
-      if (!auth.ROLES[b.role] || b.role === 'owner') fail('اختار صلاحية');
+      if (typeof b.role!=='string' || !Object.hasOwn(auth.ROLES,b.role) || b.role === 'owner') fail('اختار صلاحية');
       if (String(b.password || '').length < 8) fail('كلمة السر 8 حروف على الأقل');
       if (await db.one('select 1 from users where email=$1', [email])) fail('الإيميل مستخدم');
-      return db.one('insert into users(name,email,role,pass_hash) values($1,$2,$3,$4) returning id,name,email,role,active', [b.name.trim(), email, b.role, auth.hashPassword(b.password)]);
+      return db.one('insert into users(name,email,role,pass_hash,permissions) values($1,$2,$3,$4,$5) returning id,name,email,role,active', [b.name.trim(), email, b.role, auth.hashPassword(b.password),auth.grants(b.permissions)]);
     }],
     ['PUT', /^\/api\/team\/(\d+)$/, async ([id], b) => {
-      if (b.role !== undefined && (!auth.ROLES[b.role] || b.role === 'owner')) fail('صلاحية غلط');
-      await db.query('update users set role=coalesce($2,role), active=coalesce($3,active) where id=$1', [id, b.role ?? null, b.active ?? null]);
-      if (b.active === false || b.role === 'viewer') {
+      if (b.role !== undefined && (typeof b.role!=='string' || !Object.hasOwn(auth.ROLES,b.role) || b.role === 'owner')) fail('صلاحية غلط');
+      await db.query('update users set role=coalesce($2,role), active=coalesce($3,active), permissions=coalesce($4,permissions) where id=$1', [id, b.role ?? null, b.active ?? null,b.role!==undefined || b.permissions!==undefined ? auth.grants(b.permissions) : null]);
+      if (b.active === false || ['viewer','custom'].includes(b.role)) {
         await db.query("update linked_slots set state='closing',qr='' where uid=$1", [id]);
         await db.query('update numbers set paused=true,auto_reply=false where managed_by=$1', [id]);
       }
@@ -567,7 +577,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       try { n = await whatsapp.signup({ version: s.graph_version, appId: s.meta_app_id, appSecret: s.wa_app_secret, code: b.code, wabaId: b.waba_id }); } catch (e) { return fail(e.message, 502); }
       const cap = Math.max(1, Math.min(Number(b.daily_cap) || 20, guard.LIMITS.maxDailyCap));
       const row = await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,'cloud',$4,$5,$6)
-        on conflict(phone) do update set provider='cloud', phone_number_id=$4, waba_id=$5, access_token=$6 where numbers.managed_by is null returning *`, [b.label || n.name || n.phone, n.phone, cap, n.phone_number_id, b.waba_id, n.access_token]);
+        on conflict(phone) do update set provider='cloud', phone_number_id=$4, waba_id=$5, access_token=$6 where numbers.managed_by is null returning *`, [b.label || n.name || n.phone, n.phone, cap, n.phone_number_id, b.waba_id, db.protect('access_token',n.access_token)]);
       if (!row) fail('الرقم مرتبط بحساب عضو في الفريق', 409);
       // Old chats come only when the person asks for them; by default only new messages arrive.
       let warning = n.on_biz_app === false
@@ -618,7 +628,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['GET', /^\/api\/connect$/, async () => ({
       keys: await db.query('select id,name,created_at,last_used from api_keys order by id desc'),
       // Header values can hold other systems' secrets, so only their names go back to the browser.
-      automations: (await db.query('select * from automations order by id desc')).map(({ headers, ...a }) => ({ ...a, headerNames: Object.keys(JSON.parse(headers)) })),
+      automations: (await db.query('select * from automations order by id desc')).map(({ headers, target, body, ...a }) => ({ ...a, target:a.kind==='http'?'HTTPS':target, headerNames: Object.keys(JSON.parse(headers)) })),
       events: EVENTS, fields: FIELDS
     })],
     ['POST', /^\/api\/connect\/keys$/, async (_, b) => {
@@ -634,7 +644,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       if (kind === 'composio' && !/^[A-Z0-9_]{3,120}$/.test(target)) fail('اكتب اسم أمر Composio، مثل SLACK_SEND_MESSAGE');
       let headers, body;
       try { headers = parseObject(b.headers, 'Headers'); body = parseObject(b.body, 'البيانات'); } catch (e) { fail(e.message); }
-      await db.query('insert into automations(name,event,kind,target,headers,body) values($1,$2,$3,$4,$5,$6)', [String(b.name || EVENTS[b.event]).slice(0, 80), b.event, kind, target, JSON.stringify(headers), JSON.stringify(body)]);
+      await db.query('insert into automations(name,event,kind,target,headers,body) values($1,$2,$3,$4,$5,$6)', [String(b.name || EVENTS[b.event]).slice(0, 80), b.event, kind, db.protect('target',target), db.protect('headers',JSON.stringify(headers)), db.protect('body',JSON.stringify(body))]);
       return { ok: true };
     }],
     ['POST', /^\/api\/connect\/automations\/(\d+)\/delete$/, async ([id]) => { await db.query('delete from automations where id=$1', [id]); return { ok: true }; }],
@@ -709,7 +719,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['POST', /^\/api\/llm\/models$/, async () => {
       const s = await settings();
-      try { return { models: await models({ provider: s.provider, apiKey: s.llm_api_key, baseUrl: s.llm_base_url }) }; } catch (e) { return fail(e.message, 502); }
+      try { return { models: await models(primary(s)) }; } catch (e) { return fail(e.message, 502); }
     }],
     ['GET', /^\/api\/integrations$/, async () => {
       const s = await settings();
@@ -738,18 +748,32 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       if (user.role !== 'owner' && Object.keys(b).some(k => !['profile', 'knowledge', 'instructions', 'tone', 'language', 'booking_link', 'opt_out_line', 'company', 'offer', 'audience', 'market'].includes(k))) fail('الإعداد ده للمالك بس', 403);
       if (b.company_logo && !(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.company_logo) && b.company_logo.length < 300000)) fail('اللوجو لازم PNG أو JPG أو WebP وأصغر من 200KB');
       if (b.profile !== undefined && typeof b.profile !== 'string') b.profile = JSON.stringify(b.profile);
+      if (b.fallback_key === '') delete b.fallback_key;
+      if (b.fallback_provider!==undefined && b.fallback_provider!==old.fallback_provider && !b.fallback_key) b.fallback_key='';
+      if (b.local_only==='yes') Object.assign(b,{provider:'ollama',llm_base_url:'',llm_api_key:'',fallback_enabled:''});
+      const next={...old,...b};
+      if (next.local_only==='yes' && (next.provider!=='ollama' || next.llm_base_url || next.fallback_enabled==='yes')) fail('Local AI requires default Ollama only');
+      if (next.fallback_enabled==='yes' && (!Object.hasOwn(PROVIDERS,next.fallback_provider) ||
+        next.fallback_provider==='custom' || next.fallback_provider===next.provider || !next.fallback_model ||
+        (!next.fallback_key && next.fallback_provider!=='ollama'))) fail('Choose a different backup provider, model and key');
       if (b.composio_api_key === '') delete b.composio_api_key;
-      if (b.provider && !PROVIDERS[b.provider]) fail('مزود غير معروف');
+      if (b.provider!==undefined && (typeof b.provider!=='string'||!Object.hasOwn(PROVIDERS,b.provider))) fail('مزود غير معروف');
       // A saved key belongs to one provider and URL; changing either drops it unless a new one is given.
       const moved = (b.provider && b.provider !== old.provider) || (b.llm_base_url !== undefined && b.llm_base_url !== old.llm_base_url);
-      if (b.llm_api_key === '') delete b.llm_api_key;
+      if (b.llm_api_key === '' && b.local_only!=='yes') delete b.llm_api_key;
+      if (b.wa_verify_token === '') delete b.wa_verify_token;
       if (b.wa_app_secret === '') delete b.wa_app_secret;
       if (b.graph_version && !/^v\d+\.\d+$/.test(b.graph_version)) fail('إصدار Graph API غلط');
       if (moved && !b.llm_api_key) b.llm_api_key = '';
-      for (const [k, v] of Object.entries(b)) if (k in DEFAULTS) {
+      await db.atomic(async query=>{
+      await query('lock table settings in share row exclusive mode');
+      const current=Object.fromEntries((await query('select * from settings')).map(r=>[r.key,r.value]));
+      if (Object.entries(current).some(([k,v])=>old[k]!==v)) fail('Settings changed. Refresh and try again.',409);
+      for (const [k, v] of Object.entries(b)) if (Object.hasOwn(DEFAULTS,k)) {
         if (k === 'timezone') try { guard.localHour(new Date(), v); } catch { fail('المنطقة الزمنية غلط'); }
-        await db.query('insert into settings(key,value) values($1,$2) on conflict(key) do update set value=$2', [k, String(v)]);
+        await query('insert into settings(key,value) values($1,$2) on conflict(key) do update set value=$2', [k, db.protect(k,String(v))]);
       }
+      });
       return publicSettings(user);
     }],
     ['GET', /^\/api\/numbers$/, async (_, b, user) => {
@@ -779,7 +803,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       if (provider === 'cloud' && (!/^\d+$/.test(ids[0]) || !/^\d+$/.test(ids[1]) || !(b.access_token || old?.access_token))) fail('الإرسال المباشر محتاج Phone Number ID و WABA ID و Access Token');
       const row = await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,$4,$5,$6,$7)
         on conflict(phone) do update set label=$1, daily_cap=$3, provider=$4, phone_number_id=$5, waba_id=$6, access_token=coalesce(nullif($7,''),numbers.access_token) where numbers.managed_by is null returning *`,
-        [b.label || phone, phone, cap, provider, ...ids, b.access_token || '']);
+        [b.label || phone, phone, cap, provider, ...ids, db.protect('access_token',b.access_token || '')]);
       if (!row) fail('الرقم مرتبط بحساب عضو في الفريق', 409);
       const warning = provider === 'cloud' ? await subscribeReplies(row) : '';
       return { ...publicNumber(row), ...(warning && { warning }) };
@@ -827,7 +851,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['POST', /^\/api\/numbers\/(\d+)\/pause$/, async ([id], b, user) => {
       const row = await db.one(`update numbers set paused=$2,auto_reply=case when $2 then false else auto_reply end
         where id=$1 and (managed_by=$3 or (managed_by is null and $4)) returning *`,
-        [id, Boolean(b.paused), sender(user), user.role !== 'agent']);
+        [id, Boolean(b.paused), sender(user), ['manager','sales','admin','owner'].includes(user.role)]);
       return publicNumber(row || fail('مش مسموح',403));
     }],
     ['POST', /^\/api\/contacts\/import$/, async (_, b) => {
@@ -1018,7 +1042,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     '/icon.svg': ['icon.svg', 'image/svg+xml'], '/app.css': ['app.css', 'text/css'],
     '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'],
     ...Object.fromEntries(['icon-192', 'icon-512', 'icon-maskable', 'apple-touch-icon'].map(n => [`/${n}.png`, [`${n}.png`, 'image/png']])),
-    ...Object.fromEntries(['ui', 'install', 'pages', 'dashboard', 'contacts', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
+    ...Object.fromEntries(['labels', 'ui', 'setup', 'install', 'pages', 'dashboard', 'contacts', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
     ...Object.fromEntries(Object.keys(PROVIDERS).filter(n => n !== 'custom').map(n => n === 'anthropic' ? 'claude' : n).map(n => [`/logos/${n}.svg`, [`logos/${n}.svg`, 'image/svg+xml']])),
     ...Object.fromEntries(['arabic', 'latin'].flatMap(a => [400, 500, 600, 700].map(w => [`/fonts/${a}-${w}.woff2`, [`fonts/${a}-${w}.woff2`, 'font/woff2']])))
   };
@@ -1094,11 +1118,11 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       let user = timingSafeEqual(digest(given), digest(token)) ? { role: 'owner' } : null;
       if (!user && given) {
         const session = auth.tokenHash(given);
-        const u = await db.one('select u.id,u.name,u.email,u.role from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>$2 and u.active', [session, now().toISOString()]);
+        const u = await db.one('select u.id,u.name,u.email,u.role,u.permissions from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>$2 and u.active', [session, now().toISOString()]);
         if (u) user = { ...u, session };
       }
       if (!user) return send(401, { error: 'كلمة الدخول غلط' });
-      if (!auth.allowed(user.role, req.method, path)) return send(403, { error: 'صلاحيتك ما تسمحش بده' });
+      if (!auth.allowed(user.role, req.method, path,user.permissions)) return send(403, { error: 'صلاحيتك ما تسمحش بده' });
       for (const [method, re, fn] of routes) {
         const match = path.match(re);
         if (!match || req.method !== method) continue;
@@ -1128,8 +1152,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       }
       send(404, { error: 'مش موجود' });
     } catch (e) {
-      if (!(e instanceof HttpError)) console.error(e);
-      send(e.status || 500, { error: e.message });
+      if (e instanceof HttpError) return send(e.status,{error:e.message});
+      console.error('Request failed',e.name);
+      send(500,{error:'Request failed. Check your configuration and retry.'});
     }
   };
 }

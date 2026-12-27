@@ -20,9 +20,9 @@ const filled = v => Array.isArray(v) ? v.length > 0 : Boolean(v);
 // One input for one question, writing straight into the target object.
 function question([label, type, options], target) {
   if (type === 'text' || type === 'area') {
-    const el = type === 'area' ? area(target[label], { rows: 2 }) : input(target[label], PLATFORMS.includes(label) ? { dir: 'ltr', placeholder: 'الرابط' } : {});
+    const el = type === 'area' ? area(target[label], { rows: 2 }) : input(target[label], PLATFORMS.includes(label) ? { dir: 'ltr', placeholder: caption('الرابط') } : {});
     el.addEventListener('input', () => (target[label] = el.value));
-    return h('div', { class: type === 'area' ? 'wide' : '' }, field(label, el));
+    return h('div', { class: type === 'area' ? 'wide' : '' }, field(caption(label), el));
   }
   const box = h('div', { class: 'choices' });
   const paint = () => {
@@ -30,13 +30,13 @@ function question([label, type, options], target) {
     box.replaceChildren(...[...new Set([...options, ...chosen])].map(o => h('button', { type: 'button', class: 'chip' + (chosen.includes(o) ? ' on' : ''), onclick: () => {
       target[label] = type === 'many' ? (chosen.includes(o) ? chosen.filter(x => x !== o) : [...chosen, o]) : (chosen.includes(o) ? '' : o);
       paint();
-    } }, o)));
-    const other = input('', { placeholder: 'اختيار تاني، واضغط Enter', style: 'width:200px;padding:3px 10px' });
+    } }, options.includes(o)?caption(o):o)));
+    const other = input('', { placeholder: caption('اختيار تاني، واضغط Enter'), style: 'width:200px;padding:3px 10px' });
     other.addEventListener('keydown', e => { if (e.key !== 'Enter' || !other.value.trim()) return; e.preventDefault(); target[label] = type === 'many' ? [...chosen, other.value.trim()] : other.value.trim(); paint(); });
     box.append(other);
   };
   paint();
-  return h('div', { class: 'wide' }, h('label', { class: 'f' }, h('span', {}, label)), box);
+  return h('div', { class: 'wide' }, h('label', { class: 'f' }, h('span', {}, caption(label))), box);
 }
 
 function completion(section, data) {
@@ -50,15 +50,15 @@ pages.knowledge = async () => {
   if (!state.profile) { try { state.profile = JSON.parse(settings.profile || '{}'); } catch { state.profile = {}; } }
   const data = state.profile, tab = state.tab || 0, section = KNOW[tab], [name, qs, repeat, suggestions] = section;
   const total = Math.round(KNOW.reduce((n, x) => n + completion(x, data), 0) / KNOW.length);
-  const save = async () => { await api('settings', 'PUT', { profile: JSON.stringify(data), company: data['الشركة']?.['اسم الشركة'] || settings.company, offer: (data['المنتجات والخدمات'] || []).map(x => x['الاسم']).filter(Boolean).join('، ') || settings.offer }); toast('اتحفظ'); };
+  const save = async () => { await api('settings', 'PUT', { profile: JSON.stringify(data), company: data[caption('الشركة')]?.[caption('اسم الشركة')] || settings.company, offer: (data[caption('المنتجات والخدمات')] || []).map(x => x[caption('الاسم')]).filter(Boolean).join('، ') || settings.offer }); toast(caption('اتحفظ')); };
 
   let body;
   if (repeat) {
     const items = data[name] ||= [];
     const addItem = first => { items.push(first ? { [qs[0][0]]: first } : {}); render(); };
-    body = [items.map((item, i) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, `${repeat} ${i + 1}`), btn('حذف', () => { items.splice(i, 1); return render(); }, 'sm')), h('div', { class: 'fields' }, qs.map(q => question(q, item))))),
+    body = [items.map((item, i) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, `${repeat} ${i + 1}`), btn(caption('حذف'), () => { items.splice(i, 1); return render(); }, 'sm')), h('div', { class: 'fields' }, qs.map(q => question(q, item))))),
       suggestions && h('div', { class: 'choices' }, suggestions.filter(x => !items.some(i => i[qs[0][0]] === x)).map(x => h('button', { class: 'chip', onclick: () => addItem(x) }, '+ ' + x))),
-      btn(`ضيف ${repeat}`, () => addItem(), '', 'plus', 'add-item')];
+      btn(tr(`ضيف ${repeat}`,'Add '+caption(repeat)), () => addItem(), '', 'plus', 'add-item')];
   } else {
     data[name] ||= {};
     body = h('div', { class: 'fields' }, qs.map(q => question(q, data[name])));
@@ -68,7 +68,7 @@ pages.knowledge = async () => {
     const text = area('', { rows: 10, placeholder: 'الصق بروفايل الشركة، صفحة "من نحن"، عرض سعر، أو أي وصف' });
     const file = h('input', { type: 'file', accept: '.txt,.md,.csv' });
     file.addEventListener('change', async () => { text.value = await file.files[0].text(); });
-    const close = drawer('املا من نص', h('p', { class: 'muted' }, 'الوكيل يملا الخانات الفاضية بس، وإنت تراجع قبل الحفظ.'), field('النص', text), field('أو ملف نصي', file), btn('املا الخانات', async () => {
+    const close = drawer(caption('املا من نص'), h('p', { class: 'muted' }, 'الوكيل يملا الخانات الفاضية بس، وإنت تراجع قبل الحفظ.'), field(caption('النص'), text), field(caption('أو ملف نصي'), file), btn(caption('املا الخانات'), async () => {
       const template = Object.fromEntries(KNOW.map(([n, q, r]) => [n, r ? [Object.fromEntries(q.map(x => [x[0], '']))] : Object.fromEntries(q.map(x => [x[0], x[1] === 'many' ? [] : '']))]));
       const { fields } = await api('knowledge/extract', 'POST', { text: text.value, template });
       for (const [n, q, r] of KNOW) {
@@ -76,16 +76,16 @@ pages.knowledge = async () => {
         if (r) { if (Array.isArray(got) && !data[n]?.length) data[n] = got.filter(x => Object.values(x).some(filled)); }
         else if (got) { data[n] ||= {}; for (const [k] of q) if (!filled(data[n][k]) && filled(got[k])) data[n][k] = got[k]; }
       }
-      close(); toast('راجع الخانات وبعدين احفظ'); await render();
+      close(); toast(caption('راجع الخانات وبعدين احفظ')); await render();
     }, 'go', 'spark'));
   };
 
-  const ask = input('', { placeholder: 'اكتب رسالة كأنك العميل' }), out = h('div', { class: 'msgs', style: 'padding:0' });
-  return [head('المعرفة والوكيل', `الوكيل عارف ${total}% من اللي محتاجه`, btn('املا من نص', autofill, '', 'spark', 'autofill'), btn('حفظ', async () => { await save(); await render(); }, 'go', 'check', 'save-knowledge')),
+  const ask = input('', { placeholder: caption('اكتب رسالة كأنك العميل') }), out = h('div', { class: 'msgs', style: 'padding:0' });
+  return [head(caption('المعرفة والوكيل'), `الوكيل عارف ${total}% من اللي محتاجه`, btn(caption('املا من نص'), autofill, '', 'spark', 'autofill'), btn(caption('حفظ'), async () => { await save(); await render(); }, 'go', 'check', 'save-knowledge')),
     h('div', { class: 'meter', style: 'margin-bottom:14px' }, h('i', { style: `width:${total}%` })),
-    h('div', { class: 'tabs' }, KNOW.map((x, i) => h('button', { class: 'chip' + (i === tab ? ' on' : ''), onclick: () => go('knowledge', { tab: i }) }, x[0], h('span', { class: 'pct' }, completion(x, data) + '%')))),
-    card(name, body, h('div', { class: 'row', style: 'margin-top:14px;justify-content:space-between' }, tab > 0 ? btn('السابق', () => go('knowledge', { tab: tab - 1 })) : h('span'),
-      tab < KNOW.length - 1 && btn('حفظ والتالي', async () => { await save(); await go('knowledge', { tab: tab + 1 }); window.scrollTo(0, 0); }, 'go'))),
-    h('div', { style: 'margin-top:14px' }, card('جرب الوكيل', h('p', { class: 'muted' }, 'تجربة بس: مفيش حاجة بتتحفظ أو تتبعت.'), out, field('رسالة العميل', ask),
-      btn('شوف رده', async () => { const q = ask.value.trim(); if (!q) return toast('اكتب رسالة'); const r = await api('llm/preview', 'POST', { message: q }); out.append(h('div', { class: 'bubble in' }, q), h('div', { class: 'bubble out' }, r.reply)); ask.value = ''; }, '', 'spark', 'preview')))];
+    h('div', { class: 'tabs' }, KNOW.map((x, i) => h('button', { class: 'chip' + (i === tab ? ' on' : ''), onclick: () => go('knowledge', { tab: i }) }, caption(x[0]), h('span', { class: 'pct' }, completion(x, data) + '%')))),
+    card(caption(name), body, h('div', { class: 'row', style: 'margin-top:14px;justify-content:space-between' }, tab > 0 ? btn(caption('السابق'), () => go('knowledge', { tab: tab - 1 })) : h('span'),
+      tab < KNOW.length - 1 && btn(caption('حفظ والتالي'), async () => { await save(); await go('knowledge', { tab: tab + 1 }); window.scrollTo(0, 0); }, 'go'))),
+    h('div', { style: 'margin-top:14px' }, card(caption('جرب الوكيل'), h('p', { class: 'muted' }, caption('تجربة بس: مفيش حاجة بتتحفظ أو تتبعت.')), out, field(caption('رسالة العميل'), ask),
+      btn(caption('شوف رده'), async () => { const q = ask.value.trim(); if (!q) return toast(caption('اكتب رسالة')); const r = await api('llm/preview', 'POST', { message: q }); out.append(h('div', { class: 'bubble in' }, q), h('div', { class: 'bubble out' }, r.reply)); ask.value = ''; }, '', 'spark', 'preview')))];
 };

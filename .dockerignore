@@ -7,3 +7,11 @@ worker/.env
 **/.wwebjs_auth
 **/.wwebjs_cache
 .git
+
+.env.*
+**/.env.*
+backups
+
+**/*.cgbackup
+**/*.cg-lock
+**/*.staging

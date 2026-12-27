@@ -1,4 +1,8 @@
-# مساعد حملات WhatsApp
+# Campaign Gate by Nader Al-Awadi
+
+**مسودة للمراجعة والاختبار.** ابدأ من [دليل التثبيت والاستعادة بالعربي والإنجليزي](docs/SELF-HOST.md). نزّل فرع المراجعة وثبّت Node.js 24، ثم افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على macOS وLinux. لو عندك نسخة قديمة، اقرأ تعليمات النسخ الاحتياطي قبل التشغيل.
+
+**Self-hosted preview.** Use your own accounts and credentials. [Setup and recovery](docs/SELF-HOST.md) · [Validation and remaining work](docs/VALIDATION.md) · [Proposed brand and agency terms](docs/BRAND-TERMS.md)
 
 تقدر تستخدم **Cloud API** الرسمي أو تربط رقم شغل عادي بـ QR من الموقع بعد إعداد الخدمة المستمرة. المراجعة هي الوضع الافتراضي، وتقدر تفعّل الرد التلقائي على الرسائل الواردة لكل رقم. بدء الحملات محتاج موافقة بشرية لكل رسالة. الإرسال اليدوي متاح كمان. [طريقة تفعيل الخدمة وحدودها](docs/WHATSAPP.md).
 
@@ -8,7 +12,7 @@
 
 **الدليل الكامل: [docs/GUIDE.md](docs/GUIDE.md)**
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnaderalawadii%2Fcampaign-gate&env=ADMIN_TOKEN%2CNODEJS_HELPERS&envDescription=ADMIN_TOKEN%3A+owner+password%2C+12%2B+characters.+NODEJS_HELPERS%3A+0&project-name=campaign-gate&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+للنشر على Vercel استورد فرع المراجعة من نسختك الخاصة واتبع [خطوات الاستضافة](docs/SELF-HOST.md).
 
 </div>
 
@@ -18,7 +22,7 @@
 
 ## العرض التفاعلي
 
-افتح `dist/demo.html` في المتصفح، أو اضغط "عرض تفاعلي" جوه اللوحة. بيانات تجريبية ومفيش أي حاجة بتتبعت.
+افتح `/?demo` على نسختك لتشغيل تجربة معزولة. لإنشاء ملف عرض مستقل مطابق لهذا الفرع شغّل `python3 scripts/build-demo.py` قبل فتح `dist/demo.html`. الجولة من داخل الحساب الفعلي تعرض إجراءات حقيقية.
 
 ## اللي في اللوحة
 
@@ -35,9 +39,9 @@
 
 ## التشغيل على جهازك
 
-1. نزل Node.js إصدار 20 أو أحدث.
-2. في فولدر المشروع: `npm install`
-3. انسخ `.env.example` لملف اسمه `.env` وحط `ADMIN_TOKEN` (كلمة دخول طويلة).
+1. نزل Node.js إصدار 24 أو أحدث.
+2. في فولدر المشروع: `npm ci --ignore-scripts`
+3. شغّل `npm run setup` على تثبيت جديد واحفظ ملف `.env` بشكل آمن.
 4. `npm start` وافتح http://127.0.0.1:3000
 
 ## أول حملة
@@ -85,8 +89,8 @@
 | المكان | الطريقة |
 | --- | --- |
 | جهازك | `npm start`، والبيانات في فولدر `data` |
-| VPS | `docker build -t wa-assist .` وبعدين `docker run -d -p 127.0.0.1:3000:3000 -e ADMIN_TOKEN=... -v wa-data:/app/data wa-assist`، وحط قدامه HTTPS |
-| Vercel مع Neon أو Supabase | اربط الـ repo، وأضف `DATABASE_URL` و `ADMIN_TOKEN` و `NODEJS_HELPERS=0` |
+| VPS | `docker build -t wa-assist .` وبعدين `docker run -d -p 127.0.0.1:3000:3000 --env-file .env -v wa-data:/app/data wa-assist`، وحط قدامه HTTPS |
+| Vercel مع Neon أو Supabase | اربط الـ repo، وأضف `DATABASE_URL` و `ADMIN_TOKEN` و `DATA_KEY` و `NODEJS_HELPERS=0` |
 
 الجهاز لازم يفضل شغال لو عاوز اللوحة متاحة 24 ساعة.
 
@@ -97,7 +101,7 @@
 
 ## لسه مش موجود ولم يتم اختباره
 
-**اتجرب بحسابات حقيقية:** النشر على Vercel مع Neon، واستقبال رسائل على رقم Cloud API، والرد عليها من الأداة بعد الموافقة، وإعداد تسجيل Meta (Embedded Signup) لحد إضافة الرقم.
+**حسب توثيق النسخة السابقة فقط، ولم يُعَد اختباره في هذا الفرع** النشر على Vercel مع Neon، واستقبال رسائل على رقم Cloud API، والرد عليها من الأداة بعد الموافقة، وإعداد تسجيل Meta (Embedded Signup) لحد إضافة الرقم.
 
 **متغطي باختبارات محلية بمحاكاة، ولسه ما اتجربش بحساب حقيقي:**
 - إرسال القوالب والحملات على عملاء فعليين.
@@ -109,7 +113,7 @@
 
 ## مسؤوليتك
 
-الموافقة الحقيقية من العميل، والالتزام بشروط WhatsApp وقانون حماية البيانات في بلدك (في مصر التسويق الإلكتروني محتاج موافقة وترخيص؛ راجع محامي). مفاتيح الموديلات و Access Tokens اللي بتحفظها من اللوحة بتتخزن في قاعدة بياناتك من غير تشفير.
+الموافقة الحقيقية من العميل، والالتزام بشروط WhatsApp وقانون حماية البيانات في بلدك (في مصر التسويق الإلكتروني محتاج موافقة وترخيص؛ راجع محامي). مفاتيح الربط محفوظة بتشفير داخل القاعدة. بيانات العملاء والرسائل تحتاج حماية التخزين والنسخ الاحتياطية.
 
 ## ربط رقم WhatsApp Business مع المزامنة (رسمي)
 

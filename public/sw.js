@@ -1,5 +1,5 @@
 // Keeps the app shell available when the connection drops. Data (/api) and webhooks are never cached.
-const CACHE = 'shell-v1';
+const CACHE = 'shell-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
@@ -7,7 +7,7 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys()
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || /^\/(api|webhook)(\/|$)/.test(url.pathname)) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || /^\/(api|webhook|w)(\/|$)/.test(url.pathname)) return;
   // Network first, so an update reaches everyone on the next open.
   e.respondWith(fetch(e.request).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }

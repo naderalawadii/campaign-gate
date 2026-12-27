@@ -1,4 +1,4 @@
-/* Brand: Nader Al-Awadi. Only brand tokens: no blue, no gradients, no shadows. Change this block to rebrand. */
+/* Brand: Nader Al-Awadi. Only brand tokens: no blue, no gradients, no shadows. Preserve the original identity. */
 @font-face{font-family:Plex;font-weight:400;font-display:swap;src:url(/fonts/arabic-400.woff2);unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
 @font-face{font-family:Plex;font-weight:400;font-display:swap;src:url(/fonts/latin-400.woff2);unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Plex;font-weight:500;font-display:swap;src:url(/fonts/arabic-500.woff2);unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
@@ -152,3 +152,13 @@ ol{padding-inline-start:20px;margin-bottom:12px}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpis .card{padding:14px}.kpis .kpi b{font-size:24px}
 }
 .profile a{color:var(--hi-text)}
+.workspace-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block-end:20px;overflow-wrap:anywhere}
+.workspace-row b{color:var(--hi-text);margin-inline-end:auto}
+.setup{max-width:980px;margin:auto;overflow-wrap:anywhere}
+.setup-grid{display:grid;grid-template-columns:minmax(175px,1fr) minmax(0,3fr);gap:20px;align-items:start}
+.setup-list .btn{justify-content:flex-start}
+.setup .card{padding:clamp(18px,3vw,34px)}
+.setup .muted{line-height:1.8}
+.setup .stack{min-width:0}
+.setup input[type=checkbox]{width:auto;accent-color:var(--mint)}
+@media(max-width:760px){.setup-grid{display:flex;flex-direction:column}.setup-list{flex-direction:row;display:flex;overflow:auto}.setup-list .btn{flex-shrink:0}.setup-grid>*{width:100%}}
