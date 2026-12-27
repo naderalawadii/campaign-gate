@@ -24,10 +24,14 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && new URL(req.url, 'http://localhost').pathname === '/api/health') {
       // Never reveal customer data, provider settings, secrets or SQL errors.
       await ready.db.query('select 1 as ok');
+      // Confirm this release's required migration exists; a stale Vercel deployment
+      // must not be mistaken for a successfully deployed current release.
+      const marker = await ready.db.one("select to_regclass('linked_worker_status')::text as name");
+      if (!marker?.name) throw Error('Current schema not ready');
       res.statusCode = 200;
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'no-store');
-      return res.end('{"ok":true}');
+      return res.end('{"ok":true,"schema":2}');
     }
     return ready.handle(req, res);
   } catch {

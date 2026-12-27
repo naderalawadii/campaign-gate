@@ -17,7 +17,7 @@ jobs:
           endpoint="https://whatsapp.naderalawadi.app/api/health"
           for attempt in $(seq 1 24); do
             if curl --fail --silent --show-error --max-time 20 "$endpoint" -o /tmp/cg-health.json; then
-              if python3 -c 'import json; assert json.load(open("/tmp/cg-health.json")) == {"ok": True}'; then
+              if python3 -c 'import json; assert json.load(open("/tmp/cg-health.json")) == {"ok": True, "schema": 2}'; then
                 echo "Production app and DB health verified."
                 exit 0
               fi
