@@ -7,9 +7,10 @@ const errors=[];
 async function testViewport(width,height=800,forcePhone=false) {
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:width<=900});
   page.on('pageerror',e=>errors.push(width+': '+e.message));
-  if (forcePhone) await page.addInitScript(() => document.documentElement.classList.add('device-phone'));
   await page.goto(base,{waitUntil:'networkidle'});
   await page.locator('.shell').waitFor({timeout:25000});
+  // This emulates an Android browser requesting a desktop-width viewport after DOM creation.
+  if (forcePhone) await page.evaluate(() => document.documentElement.classList.add('device-phone'));
   const isMobile=forcePhone || width<=900;
   if(isMobile) {
     assert.equal(await page.locator('.mobile-app-header').isVisible(),true,'Mobile app header at '+width);
