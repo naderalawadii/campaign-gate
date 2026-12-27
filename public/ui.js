@@ -47,24 +47,72 @@ function toast(text) {
   clearTimeout(t.timer); t.timer = setTimeout(() => (t.style.display = 'none'), 4500);
 }
 
+// Every request crosses the internet, so a page asks for everything at once and opens from its last answers.
+// Those answers live in memory only. Anything saved clears them, so an old answer never follows a change.
+const answers = new Map(); // path -> { text, at }: the last answer
+const flights = new Map(); // path -> request on its way
+let building = null;       // the page being built: { cached, old, jobs, touched }
+let version = 0, writing = 0;
+const RECENT = 3000, USABLE = 300000;
+function forget() { version++; answers.clear(); flights.clear(); }
+
+function fetchAnswer(path) {
+  if (flights.has(path)) return flights.get(path);
+  const started = version;
+  const job = request(path).then(text => {
+    if (started === version) answers.set(path, { text, at: Date.now() });
+    return text;
+  }).finally(() => { if (flights.get(path) === job) flights.delete(path); });
+  flights.set(path, job);
+  return job;
+}
+function readAnswer(work, path) {
+  if (!work.jobs.has(path)) {
+    const last = work.cached && answers.get(path), age = last ? Date.now() - last.at : Infinity;
+    if (age < USABLE && age >= RECENT) work.old.set(path, last.text);
+    work.jobs.set(path, age < USABLE ? Promise.resolve(last.text) : fetchAnswer(path));
+  }
+  return work.jobs.get(path);
+}
+// Asks early for what the next click needs. A failure shows up only if the page really needs it.
+function warm(paths) {
+  if (state.demo || !state.token || navigator.connection?.saveData) return;
+  for (const path of paths) if (!(Date.now() - answers.get(path)?.at < 60000)) fetchAnswer(path).catch(() => {});
+}
+
+// These only read or ask the model, so what is on screen stays valid.
+const READS = /^(sync\/leads\/(sources|sheets|preview)|campaigns\/\d+\/(match|suggest)|llm\/|knowledge\/extract|storage-check)/;
 async function api(path, method = 'GET', body) {
   if (state.demo) {
     try { return await demoApi(path, method, body || {}); } catch (e) { toast(e.message); throw e; }
   }
-  const res = await fetch(workspacePrefix()+'/api/' + path, { method, headers: { authorization: 'Bearer ' + state.token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  try {
+    if (method === 'GET') return JSON.parse(await (building ? readAnswer(building, path) : request(path)));
+    if (READS.test(path)) return JSON.parse(await request(path, method, body));
+    writing++;
+    try { return JSON.parse(await request(path, method, body)); } finally { writing--; forget(); }
+  } catch (e) { toast(e.message); throw e; }
+}
+
+async function request(path, method = 'GET', body) {
+  const token = state.token;
+  const res = await fetch(workspacePrefix()+'/api/' + path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   // A host that times out or restarts answers with its own page instead of JSON.
-  const data = await res.json().catch(() => null);
-  if (!data) { const text = tr('السيرفر اتأخر أو وقف قبل ما يرد. حدّث الصفحة وشوف اللي اتحفظ قبل ما تجرب تاني.', 'The server took too long or stopped before replying. Refresh and check what was saved before trying again.'); toast(text); throw new Error(text); }
-  if (res.status === 401 || (res.status===404 && data.error==='Unknown workspace')) { state.token = ''; stored.set(''); login(); }
-  if (!res.ok) { toast(caption(data.error)); throw new Error(caption(data.error)); }
-  return data;
+  const text = await res.text().catch(() => '');
+  let data = null;
+  try { data = JSON.parse(text); } catch {}
+  if (!data) throw new Error( tr('السيرفر اتأخر أو وقف قبل ما يرد. حدّث الصفحة وشوف اللي اتحفظ قبل ما تجرب تاني.', 'The server took too long or stopped before replying. Refresh and check what was saved before trying again.'));
+  // Several requests can be refused together. Only the first one signs out, and never a newer sign-in.
+  if (token && token === state.token && (res.status === 401 || (res.status===404 && data.error==='Unknown workspace'))) { state.token = ''; stored.set(''); login(); }
+  if (!res.ok) throw new Error(caption(data.error));
+  return text;
 }
 
 // A button that disables itself while its action runs.
 function btn(label, fn, cls = '', ic, tour) {
   return h('button', { type: 'button', class: 'btn ' + cls, 'data-tour': tour, onclick: async e => {
-    const b = e.currentTarget; b.disabled = true;
-    try { await fn(); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+    const b = e.currentTarget; b.disabled = true; b.setAttribute('aria-busy', 'true');
+    try { await fn(); } catch (err) { toast(err.message); } finally { b.disabled = false; b.removeAttribute('aria-busy'); }
   } }, ic && icon(ic), label);
 }
 const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
@@ -103,52 +151,105 @@ function setTheme(theme) {
 
 async function go(page, extra = {}) {
   if (page !== 'inbox' || (state.page !== 'inbox' && !Object.hasOwn(extra,'mobileThread'))) extra.mobileThread = false;
-  Object.assign(state, extra, { page }); await render(); window.scrollTo(0, 0);
+  Object.assign(state, extra, { page });
+  // The click answers at once, before any data arrives.
+  document.querySelectorAll('[data-page]').forEach(el => el.classList.toggle('on', el.dataset.page === page));
+  await render({ cached: true }); window.scrollTo(0, 0);
 }
 
+// What each page reads, so it is all requested together instead of one after another.
+const DATA = {
+  home: ['stats', 'campaigns', 'numbers', 'conversations', 'contacts'], inbox: ['conversations'], queue: ['queue'], campaigns: ['campaigns', 'numbers'],
+  contacts: ['contacts'], knowledge: ['settings'], learning: ['lessons'], integrations: ['settings', 'integrations', 'connect'], protection: ['numbers', 'campaigns', 'contacts'],
+  profile: ['profiles', 'me'], team: ['me'], settings: ['settings', 'providers', 'numbers', 'linked'], setup: ['settings', 'numbers', 'workspaces']
+};
+const needs = page => [...DATA[page] || [], page === 'inbox' && state.conv && `conversations/${state.conv}`,
+  page === 'campaigns' && state.wizard === 2 && state.campaign && `campaigns/${state.campaign}/audience`].filter(Boolean);
+const MAIN = ['conversations', 'queue', 'campaigns', 'numbers'];
+let warming;
+
 let renderId = 0;
-async function render() {
-  const id = ++renderId;
-  const [stats, user, settings] = [await api('stats'), await api('me'), await api('settings')];
+let shown = '';
+const progress = on => document.documentElement.classList.toggle('loading', on);
+// After a short wait: placeholders for a page that is opening, a thin bar for one already on screen.
+function placeholder() {
+  progress(true);
+  const view = document.querySelector('.view'), blocks = () => h('div', { class: 'stack skeleton', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+  if (view && shown !== state.page) { shown = ''; view.replaceChildren(blocks()); window.scrollTo(0, 0); }
+  else if (!view && !document.querySelector('.login')) document.getElementById('app').replaceChildren(h('div', { class: 'boot' }, blocks()));
+}
+
+// render() reads everything again. render({ cached: true }) opens from the last answers, then checks them in the background.
+// quiet is for refreshes nobody asked for: no progress bar.
+async function render({ cached = false, quiet = false } = {}) {
+  const id = ++renderId, work = building = { cached, old: new Map(), jobs: new Map(), touched: false };
+  const slow = !quiet && setTimeout(() => { if (id === renderId) placeholder(); }, 120);
+  try {
+    if (!state.demo) for (const path of ['shell', ...needs(state.page)]) readAnswer(work, path).catch(() => {});
+    if (!await build(id, work)) return;
+  } finally {
+    clearTimeout(slow);
+    if (building === work) building = null;
+    if (id === renderId) progress(false);
+  }
+  if (work.old.size) freshen(id, work);
+  if (!state.demo) { clearTimeout(warming); warming = setTimeout(() => { if (!document.hidden) warm(MAIN); }, 400); }
+}
+
+// Checks a page that opened from earlier answers, and repaints only if something changed.
+async function freshen(id, work) {
+  let changed = false;
+  await Promise.all([...work.old].map(([path, was]) => fetchAnswer(path).then(text => { changed ||= text !== was; }, () => {})));
+  if (!changed || id !== renderId || writing) return;
+  // Never replace something the person is using.
+  if (!work.touched && !document.querySelector('.drawer') && !document.activeElement?.matches('.view :is(input,textarea,select)')) return render({ cached: true }).catch(() => {});
+  document.querySelector('.newer')?.remove();
+  document.querySelector('.view')?.before(h('div', { class: 'banner newer', role: 'status' }, tr('فيه بيانات أحدث.', 'Newer data is available.'), btn(caption('تحديث'), () => render(), 'sm')));
+}
+
+async function build(id, work) {
+  const shell = await api('shell'), user = shell.user;
   if(id!==renderId) return;
   state.user = user;
   user.roleName=caption(user.roleName);
-  if (!state.demo && user.builtIn && !settings.setup_done && state.page==='home' && !state.seenSetup) {
+  if (!state.demo && user.builtIn && !shell.setup_done && state.page==='home' && !state.seenSetup) {
     state.page='setup'; state.seenSetup=true;
   }
   if (!visibleNav().some(n=>n[0]===state.page)) state.page='home';
-  const mine = (await api('profiles')).find(x => x.id === (user.id || 0));
-  user.photo = mine?.profile?.photo;
-  state.companyLogo = settings.company_logo;
+  state.companyLogo = shell.company_logo;
   const content = await pages[state.page]();
   if (id !== renderId) return; // a newer navigation won
   if (typeof closeActiveDrawer === 'function') closeActiveDrawer();
-  const scroll = window.scrollY;
+  const scroll = window.scrollY, same = shown === state.page, panes = () => [...document.querySelectorAll('.view .pane, .view .msgs')];
+  const inner = same ? panes().map(el => el.scrollTop) : [];
   document.getElementById('app').replaceChildren(
     h('div', { class: 'shell' },
       h('nav', { class: 'side' },
         h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), h('div', {}, tr('بوابة الحملات','Campaign Gate'), h('small', {}, tr('الموافقة قبل الإرسال هي الأساس','Review before sending')))),
-        visibleNav().map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
-          icon(ic), label, key === 'queue' && stats.waiting ? h('span', { class: 'count' }, String(stats.waiting)) : null)),
+        visibleNav().map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-page': key, 'data-tour': 'nav-' + key, onpointerenter: () => warm(needs(key)), onclick: () => go(key) },
+          icon(ic), label, key === 'queue' && shell.waiting ? h('span', { class: 'count' }, String(shell.waiting)) : null)),
         h('div', { class: 'spacer' }),
         !standalone() && !window.DEMO_ONLY && h('button', { class: 'nav', onclick: installApp }, icon('upload'), caption('ثبت التطبيق')),
         h('button', { class: 'nav', onclick: () => startTour() }, icon('play'), caption('عرض تفاعلي')),
         h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), caption('فاتح وغامق')),
         h('button', { class: 'nav who', onclick: () => go('profile', { member: null }) }, user.photo ? h('img', { class: 'face', src: user.photo, alt: '' }) : h('span', { class: 'avatar' }, user.name.slice(0, 1)), h('span', {}, user.name, h('small', {}, user.roleName)))),
-      h('main', { class: 'main' },
+      h('main', { class: 'main', onpointerdown: () => { work.touched = true; }, oninput: () => { work.touched = true; }, onkeydown: () => { work.touched = true; } },
         mobileHeader(),
         state.demo && h('div', { class: 'banner' }, tag(caption('وضع العرض'), 'ok'), caption('كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.'), state.canExit && btn(caption('خروج من العرض'), () => { location.href = '/'; }, 'sm')),
-        !state.demo && h('div',{class:'workspace-row'},h('b',{dir:'ltr'},workspace),settings.company && h('span',{},settings.company),
+        !state.demo && h('div',{class:'workspace-row'},h('b',{dir:'ltr'},workspace),shell.company && h('span',{},shell.company),
           user.builtIn && btn(tr('إدارة المساحات','Workspaces'),()=>go('setup',{step:1}),'sm'),languageButton()),
-        content)),
-    mobileBar(stats.waiting),
+        h('div', { class: 'view' }, content))),
+    mobileBar(shell.waiting),
     me());
+  shown = state.page;
   window.scrollTo(0, scroll);
+  panes().forEach((el, i) => { if (inner[i]) el.scrollTop = inner[i]; });
   if (typeof paintTour === 'function') paintTour();
+  return true;
 }
 
 function login() {
-  ++renderId;
+  ++renderId; shown = ''; building = null; clearTimeout(warming); forget(); progress(false);
   if (typeof closeActiveDrawer === 'function') closeActiveDrawer();
   document.querySelectorAll('.tour').forEach(el=>el.remove());
   if (state.user) {

@@ -55,8 +55,8 @@ pages.knowledge = async () => {
   let body;
   if (repeat) {
     const items = data[name] ||= [];
-    const addItem = first => { items.push(first ? { [qs[0][0]]: first } : {}); render(); };
-    body = [items.map((item, i) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, `${repeat} ${i + 1}`), btn(caption('حذف'), () => { items.splice(i, 1); return render(); }, 'sm')), h('div', { class: 'fields' }, qs.map(q => question(q, item))))),
+    const addItem = first => { items.push(first ? { [qs[0][0]]: first } : {}); render({ cached: true }); };
+    body = [items.map((item, i) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, `${repeat} ${i + 1}`), btn(caption('حذف'), () => { items.splice(i, 1); return render({ cached: true }); }, 'sm')), h('div', { class: 'fields' }, qs.map(q => question(q, item))))),
       suggestions && h('div', { class: 'choices' }, suggestions.filter(x => !items.some(i => i[qs[0][0]] === x)).map(x => h('button', { class: 'chip', onclick: () => addItem(x) }, '+ ' + x))),
       btn(tr(`ضيف ${repeat}`,'Add '+caption(repeat)), () => addItem(), '', 'plus', 'add-item')];
   } else {
@@ -76,12 +76,12 @@ pages.knowledge = async () => {
         if (r) { if (Array.isArray(got) && !data[n]?.length) data[n] = got.filter(x => Object.values(x).some(filled)); }
         else if (got) { data[n] ||= {}; for (const [k] of q) if (!filled(data[n][k]) && filled(got[k])) data[n][k] = got[k]; }
       }
-      close(); toast(caption('راجع الخانات وبعدين احفظ')); await render();
+      close(); toast(caption('راجع الخانات وبعدين احفظ')); await render({ cached: true });
     }, 'go', 'spark'));
   };
 
   const ask = input('', { placeholder: caption('اكتب رسالة كأنك العميل') }), out = h('div', { class: 'msgs', style: 'padding:0' });
-  return [head(caption('المعرفة والوكيل'), `الوكيل عارف ${total}% من اللي محتاجه`, btn(caption('املا من نص'), autofill, '', 'spark', 'autofill'), btn(caption('حفظ'), async () => { await save(); await render(); }, 'go', 'check', 'save-knowledge')),
+  return [head(caption('المعرفة والوكيل'), `الوكيل عارف ${total}% من اللي محتاجه`, btn(caption('املا من نص'), autofill, '', 'spark', 'autofill'), btn(caption('حفظ'), async () => { await save(); await render({ cached: true }); }, 'go', 'check', 'save-knowledge')),
     h('div', { class: 'meter', style: 'margin-bottom:14px' }, h('i', { style: `width:${total}%` })),
     h('div', { class: 'tabs' }, KNOW.map((x, i) => h('button', { class: 'chip' + (i === tab ? ' on' : ''), onclick: () => go('knowledge', { tab: i }) }, caption(x[0]), h('span', { class: 'pct' }, completion(x, data) + '%')))),
     card(caption(name), body, h('div', { class: 'row', style: 'margin-top:14px;justify-content:space-between' }, tab > 0 ? btn(caption('السابق'), () => go('knowledge', { tab: tab - 1 })) : h('span'),

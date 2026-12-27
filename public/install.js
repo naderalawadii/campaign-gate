@@ -44,7 +44,7 @@ function openMobileMenu() {
 }
 function mobileBar(waiting) {
   const tab=(key,label,ic,badge)=>h('button',{class:'tabbtn'+(state.page===key?' on':''),
-      onclick:()=>go(key),'aria-label':label,'aria-current':state.page===key?'page':null},
+      'data-page':key,onpointerenter:()=>warm(needs(key)),onclick:()=>go(key),'aria-label':label,'aria-current':state.page===key?'page':null},
     icon(ic),h('span',{},label),badge?h('i',{},String(badge)):null);
   return h('nav',{class:'tabbar','aria-label':tr('التنقل الرئيسي','Main navigation')},
     tab('home',tr('الرئيسية','Home'),'home'),

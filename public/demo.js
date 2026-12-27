@@ -250,6 +250,10 @@ async function demoApi(path, method, body) {
     const n = by('numbers', e.number_id), d = pending(e.id);
     return clone({ enrollment: e, contact: c, campaign: k, number: n, messages: msgs(e.id), draft: d ? { ...d, provider: n.provider } : null });
   }
+  if (root === 'shell') {
+    const [user, stats] = [await demoApi('me', 'GET', {}), await demoApi('stats', 'GET', {})];
+    return { user: { ...user, photo: db.myProfile?.photo || '' }, waiting: stats.waiting, setup_done: 'yes', company: db.settings.company, company_logo: db.settings.company_logo };
+  }
   if (root === 'stats') {
     const days = {};
     db.messages.filter(m => m.status === 'sent' || m.status === 'received').forEach(m => { const d = days[m.sent_at.slice(0, 10)] ||= { day: m.sent_at.slice(0, 10), sent: 0, replies: 0 }; m.direction === 'out' ? d.sent++ : d.replies++; });

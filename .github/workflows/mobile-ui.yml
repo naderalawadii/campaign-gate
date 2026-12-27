@@ -24,3 +24,5 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 --directory public > /tmp/campaign-gate-http.log 2>&1 &
           DATA_DIR=memory ADMIN_TOKEN=test-password-123456 HOST=127.0.0.1 PORT=8766 node src/server.js > /tmp/campaign-gate-test-app.log 2>&1 &
           node e2e/mobile-check.mjs
+      - name: Clicks stay fast when the server is far away
+        run: node e2e/speed-check.mjs
