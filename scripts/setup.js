@@ -29,7 +29,7 @@ try {
   await access('.',constants.W_OK);
   const fs=await statfs('.');
   if (fs.bsize*fs.bavail<300*1024*1024) throw Error(t('وفّر ٣٠٠ ميجا على الأقل','Free at least 300 MB'));
-  const mode=await ask(t('١ للجهاز أو ٢ لقاعدة PostgreSQL خارجية (اكتب 1 أو 2)','1 Local database   2 External PostgreSQL (Neon, Supabase, VPS)'));
+  const mode=(await ask(t('١ قاعدة محلية (الافتراضي)   ٢ Neon / Supabase / PostgreSQL  [1]','1 Local database (default)   2 Neon / Supabase / PostgreSQL  [1]'))||'1');
   if (!['1','2'].includes(mode)) throw Error('1 / 2');
   const url=mode==='2'?await ask('DATABASE_URL',true):'';
   if (mode==='2' && !/^postgres(ql)?:\/\/[^\s"'#]+$/.test(url)) throw Error('Use a URL-encoded PostgreSQL connection string');
@@ -45,12 +45,28 @@ try {
     throw Error(t('راجع كلمة الدخول وتطابقها','Check password length, characters and confirmation'));
   const qr=await ask(t('خدمة QR غير رسمية وقد يتقيد الحساب. تحتاج Chrome وحزم npm إضافية. للتثبيت اكتب QR أو اضغط Enter للتخطي','Unofficial QR risks account restriction. Requires Chrome and extra npm packages. Type QR to install or Enter to skip'));
   let chrome='';
-  if(qr==='QR') {
-    chrome=await ask(t('مسار ملف تشغيل Chrome أو Chromium','Full path to Chrome or Chromium'));
-    if (!chrome || chrome.includes('"')) throw Error('Check Chrome path');
+  if(qr.toUpperCase()==='QR') {
+    const options=[
+      process.env.CHROME_PATH,
+      process.env.PROGRAMFILES && process.env.PROGRAMFILES + '\\Google\\Chrome\\Application\\chrome.exe',
+      process.env['PROGRAMFILES(X86)'] && process.env['PROGRAMFILES(X86)'] + '\\Google\\Chrome\\Application\\chrome.exe',
+      process.env.LOCALAPPDATA && process.env.LOCALAPPDATA + '\\Google\\Chrome\\Application\\chrome.exe',
+      process.env.PROGRAMFILES && process.env.PROGRAMFILES + '\\Microsoft\\Edge\\Application\\msedge.exe',
+      process.env['PROGRAMFILES(X86)'] && process.env['PROGRAMFILES(X86)'] + '\\Microsoft\\Edge\\Application\\msedge.exe',
+      '/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser',
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    ].filter(Boolean);
+    const detected=options.find(p=>existsSync(p));
+    const prompt=detected
+      ? t('تم اكتشاف Chrome/Edge: '+detected+'. اضغط Enter لاستخدامه أو اكتب مسار آخر.',
+          'Detected Chrome/Edge: '+detected+'. Press Enter to use it or enter another path.')
+      : t('لم نعثر على Chrome/Chromium. ثبّت Chrome ثم أدخل مساره.',
+          'Chrome/Chromium not found. Install Chrome and enter its executable path.');
+    chrome=(await ask(prompt))||detected||'';
+    if (!chrome || chrome.includes('"')) throw Error('Chrome/Chromium path is required when QR is enabled');
     await access(chrome,constants.X_OK);
     const result=spawnSync('npm',['ci','--prefix','worker','--omit=optional','--ignore-scripts'],{stdio:'inherit',shell:process.platform==='win32'});
-    if(result.status!==0) throw Error('Worker install failed');
+    if(result.status!==0) throw Error('Worker install failed; use Cloud API instead or retry QR setup');
   }
   if(url && await ask(t('استخدم قاعدة مخصصة وفارغة. اكتب YES لإنشاء الجداول','Use a dedicated empty database. Type YES to create tables'))!=='YES') throw Error('Cancelled');
   const dataKey=key();
