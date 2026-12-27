@@ -1,10 +1,10 @@
 # Campaign Gate by Nader Al-Awadi
 
-**مسودة للمراجعة والاختبار.** ابدأ من [دليل التثبيت والاستعادة بالعربي والإنجليزي](docs/SELF-HOST.md). نزّل فرع المراجعة وثبّت Node.js 24، ثم افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على macOS وLinux. لو عندك نسخة قديمة، اقرأ تعليمات النسخ الاحتياطي قبل التشغيل.
+**نسخة Self-Hosted تجريبية (Beta)، وليست إصدارًا مستقرًا لجميع طرق التثبيت بعد.** ابدأ من [دليل التثبيت والاستعادة بالعربي والإنجليزي](docs/SELF-HOST.md). نزّل فرع المراجعة وثبّت Node.js 24، ثم افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على macOS وLinux. لو عندك نسخة قديمة، اقرأ تعليمات النسخ الاحتياطي قبل التشغيل.
 
-**Self-hosted preview.** Use your own accounts and credentials. [Setup and recovery](docs/SELF-HOST.md) · [Validation and remaining work](docs/VALIDATION.md) · [Proposed brand and agency terms](docs/BRAND-TERMS.md)
+**Self-hosted Beta.** Use only your own accounts, credentials, database and hosting. [Setup and recovery](docs/SELF-HOST.md) · [Validation and remaining work](docs/VALIDATION.md) · [Proposed brand and agency terms](docs/BRAND-TERMS.md)
 
-تقدر تستخدم **Cloud API** الرسمي أو تربط رقم شغل عادي بـ QR من الموقع بعد إعداد الخدمة المستمرة. المراجعة هي الوضع الافتراضي، وتقدر تفعّل الرد التلقائي على الرسائل الواردة لكل رقم. بدء الحملات محتاج موافقة بشرية لكل رسالة. الإرسال اليدوي متاح كمان. [طريقة تفعيل الخدمة وحدودها](docs/WHATSAPP.md).
+تقدر تستخدم **Cloud API** الرسمي أو تربط رقم شغل عادي بـ QR من الموقع **بعد إعداد Worker دائم** على جهازك أو VPS، لأن Vercel وحده لا يشغّل WhatsApp Web/Chromium باستمرار. المراجعة هي الوضع الافتراضي، وتقدر تفعّل الرد التلقائي على الرسائل الواردة لكل رقم. بدء الحملات محتاج موافقة بشرية لكل رسالة. الإرسال اليدوي متاح كمان. [طريقة تفعيل الخدمة وحدودها](docs/WHATSAPP.md).
 
 **مفيش ضمان ضد الحظر.** طبقة الحماية بتمنع المخالفات المعروفة وبتوقف الرقم أو الحملة لو ظهرت مشاكل، لكن القرار في الآخر عند Meta.
 
@@ -12,9 +12,13 @@
 
 **الدليل الكامل: [docs/GUIDE.md](docs/GUIDE.md)**
 
-للنشر على Vercel استورد فرع المراجعة من نسختك الخاصة واتبع [خطوات الاستضافة](docs/SELF-HOST.md).
+للنشر على Vercel استورد فرع main من نسختك الخاصة واتبع [خطوات الاستضافة](docs/SELF-HOST.md).
 
 </div>
+
+## واجهة الموبايل
+
+تجربة موبايل بــ Bottom Navigation موحد، قوائم أقسام مرتبة، ونوافذ ملء الشاشة، مع RTL/English. لو ظهر تحذير إعداد QR، افتح دليل [تشغيل WhatsApp](docs/WHATSAPP.md)؛ مش خطأ في تصميم الموبايل، لكن خدمة مستقلة لازم تشتغل بشكل دائم. لا تستخدم رقمًا حقيقيًا قبل اختبار الربط على رقم عمل تجريبي.
 
 ## تطبيق على الموبايل والكمبيوتر
 

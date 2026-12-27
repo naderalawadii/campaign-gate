@@ -20,7 +20,7 @@ async function installApp() {
 function openMobileMenu() {
   const nav = visibleNav();
   const groups = [
-    [tr('الشغل اليومي','Daily work'),['home','inbox','queue','campaigns','contacts']],
+    [tr('العملاء','Leads'),['contacts']],
     [tr('الذكاء والربط','AI & integrations'),['knowledge','learning','integrations']],
     [tr('الإدارة','Management'),['protection','team','settings','setup','profile']]
   ];

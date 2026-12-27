@@ -1,6 +1,6 @@
 # Self-hosting preview validation
 
-**Review branch only.** This is a proposed change on top of the WhatsApp draft. No production deployment, customer data, publisher integration accounts or real WhatsApp messages were used.
+**Historical validation notes from the pre-merge preview.** The app is now deployed on Vercel production, but WhatsApp Web pairing, live Cloud API sends and provider integrations have not been verified with real external accounts. See the GitHub Actions CI and Responsive mobile UI jobs for current automated checks.
 
 ## Initial audit and release gates
 
@@ -26,7 +26,7 @@
 
 ## Approval boundary
 
-Keep both PRs as drafts. Do not merge, publish release artifacts, upgrade production databases or authorize real numbers based on these checks alone.
+These were the earlier preview approval boundaries and no longer describe the deployed branch. Future changes still require a tested isolated preview, recoverable backup and explicit verification before production release. Never interpret a green build as proof that a WhatsApp worker is running.
 
 ## Release gate update (2026-12-27)
 The production configuration now requires a persistent DATA_KEY; the Preview DATABASE_URL is restricted to a separate Neon child branch. A production database snapshot exists before migration. The child branch completed 74 structural migration statements without losing table counts (1 lead, 2 campaigns, 6 messages, 3 numbers). This structural test does **not** validate the runtime's secret re-encryption or live provider delivery. A `GET /api/health` endpoint now checks application initialization and a real database query without exposing private data.
