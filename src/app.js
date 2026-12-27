@@ -433,6 +433,16 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         and not exists (select 1 from wa_names w where w.number_id=$2 and w.phone=$1 and w.checked_at>$3) limit 1`,
         [phone,line.id,new Date(+now()-86400000).toISOString()]);
     };
+    // Newest first: someone who already wrote and whose name was never read.
+    workerHooks.nextPerson = async slot => {
+      const line = await lineOf(slot);
+      if (!line) return '';
+      const row = await db.one(`select k.phone from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id
+        where coalesce(e.number_id,c.number_id)=$1 and e.last_in_at is not null
+        and not exists (select 1 from wa_names w where w.number_id=$1 and w.phone=k.phone and w.checked_at is not null)
+        order by e.last_in_at desc limit 1`,[line.id]);
+      return row?.phone || '';
+    };
     workerHooks.person = async (slot, { phone, name, saved, photo }) => {
       const line = await lineOf(slot);
       if (!line || !digits(phone)) return;

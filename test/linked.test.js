@@ -99,7 +99,7 @@ test('linked device, scoped QR, opt-in campaign, optional replies and revocation
   await call('numbers/1/pause',{paused:false});
   await call('numbers/1/auto',{enabled:true});
   await inbound('7','أخباركم؟','201099999999');
-  await client.listeners('message_create')[0]({fromMe:true,to:'201099999999@c.us',id:{_serialized:'phone'},body:'تم الرد',timestamp:+now()/1000});
+  await client.listeners('message_create')[0]({fromMe:true,to:'201099999999@c.us',id:{_serialized:'phone'},type:'chat',body:'تم الرد',timestamp:+now()/1000});
   await service.tick();assert.equal(sent.length,2);
   await inbound('8','ممكن موعد؟','201099999999');
   clock=new Date(+clock+121000);
