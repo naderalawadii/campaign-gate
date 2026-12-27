@@ -11,8 +11,9 @@ function approval(m, done) {
   const reject = btn(caption('رفض'), async () => { await api(`messages/${m.id}/reject`, 'POST', {}); edits.delete(key); await done(); });
   if (m.provider==='linked' && ['sending','approved'].includes(m.status)) {
     const pending = h('div',{class:'row'},tag(m.status==='sending'?caption('جاري الإرسال'):caption('معتمدة وفي انتظار الإرسال')),m.status==='approved' && reject,btn(caption('تحديث'),done,'sm'));
-    // Don't replace other unsaved edits in the approval queue.
-    if (state.page==='inbox') setTimeout(()=>{ if (pending.isConnected && !document.querySelector('textarea:focus, .drawer')) done(); },5000);
+    // Follow the send until its result shows. Text typed over other drafts is kept in edits; a box in use or an open WhatsApp link is left alone.
+    clearTimeout(state.following);
+    state.following = setTimeout(()=>{ if (pending.isConnected && !document.hidden && !document.querySelector('textarea:focus, .drawer, .view a[href^="https://wa.me/"]')) done({ quiet: true })?.catch(()=>{}); },3000);
     return pending;
   }
   if (m.status === 'unconfirmed') return h('div', { class: 'stack' }, text, tag('مش متأكدين إنها وصلت: راجع WhatsApp', 'warn'),
@@ -150,7 +151,7 @@ pages.inbox = async () => {
     await render();
   };
   return [title, h('div', { class: 'inbox' + (state.mobileThread ? ' mobile-thread-open' : '') },
-    h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onclick: () => go('inbox', { conv: c.id, mobileThread: true }) },
+    h('div', { class: 'pane' }, list.map(c => h('button', { class: 'conv' + (c.id === current.id ? ' on' : ''), onpointerenter: () => warm([`conversations/${c.id}`]), onclick: () => go('inbox', { conv: c.id, mobileThread: true }) },
       h('span', { class: 'person' }, callerFace(c), h('b', { dir: 'auto' }, c.name || c.phone)), h('span', {}, c.last_message || ''), h('span', { class: 'muted', title: c.number_phone }, `واتساب: ${c.number_label}`), tag(c.opted_out ? caption('طلب الإيقاف') : STATUS[c.status], c.status === 'won' ? 'ok' : c.opted_out ? 'warn' : '')))),
     h('div', { class: 'pane thread' },
       h('div',{class:'mobile-thread-top'},
@@ -194,7 +195,7 @@ function conditionsForm(c) {
 }
 
 pages.campaigns = async () => {
-  const [list, numbers] = [await api('campaigns'), await api('numbers')];
+  const [list, numbers] = await Promise.all(['campaigns', 'numbers'].map(p => api(p)));
   if (state.wizard) return wizard(list, numbers);
   return [head(caption('الحملات'), 'كل حملة لها هدف واستراتيجية وعملاء', btn(caption('حملة جديدة'), () => go('campaigns', { wizard: 1, campaign: null }), 'go', 'plus', 'new-campaign')),
     list.length ? h('div', { class: 'stack' }, list.map(c => card(null,
@@ -365,7 +366,7 @@ async function wizard(list, numbers) {
 }
 
 pages.protection = async () => {
-  const [numbers, campaigns, contacts] = [await api('numbers'), await api('campaigns'), await api('contacts')];
+  const [numbers, campaigns, contacts] = await Promise.all(['numbers', 'campaigns', 'contacts'].map(p => api(p)));
   const ok = contacts.filter(x => !x.opted_out).length;
   const paused = campaigns.filter(c => c.pause_reason);
   return [head(caption('الحماية'), 'القواعد دي مكتوبة في الكود، والوكيل ما يقدرش يتخطاها'),

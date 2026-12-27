@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "headers": [{ "source": "/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }],
   "functions": { "api/index.js": { "includeFiles": "public/**", "maxDuration": 300 } },
   "daemons": {
     "qr": {

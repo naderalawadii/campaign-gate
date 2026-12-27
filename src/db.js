@@ -77,7 +77,7 @@ create table if not exists linked_worker_status (
   id int primary key check (id=1), seen_at timestamptz not null);
 `;
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { vault } from './vault.js';
 
 export const validSlug = slug => typeof slug==='string' && /^[a-z][a-z0-9-]{0,31}$/.test(slug);
@@ -91,7 +91,14 @@ drop table if exists linked_sessions;
 create table if not exists linked_session_files(generation text not null, path text not null, digest text not null, data bytea not null,
   saved_at timestamptz not null, primary key(generation,path));
 create unique index if not exists cg_ready on linked_slots(phone) where state='ready';
+create index if not exists cg_messages_thread on messages(enrollment_id,id);
+create index if not exists cg_messages_wa on messages(wa_id);
+create index if not exists cg_messages_open on messages(status) where status in ('draft','approved','sending','unconfirmed');
+create index if not exists cg_enrollments_contact on enrollments(contact_id);
+create table if not exists cg_release(id int primary key check(id=1), version text not null);
 `;
+// Raise the number when init() changes in a way the SQL text above does not show.
+const RELEASE = createHash('sha256').update('1\n'+SCHEMA+extensions).digest('hex');
 export async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.DATA_DIR || './data',
   key = process.env.DATA_KEY, previousKey, freshOnly=false } = {}) {
   if (!url && dataDir==='memory' && !key) key=randomBytes(32).toString('hex');
@@ -107,10 +114,11 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
     }
     const pool = new pg.Pool({ connectionString:secureUrl.toString(), max:5 });
     close = ()=>pool.end();
-    transaction = async fn => {
+    // One trip to the database instead of two: every query pays this.
+    transaction = async (fn,setup='') => {
       const client = await pool.connect();
       try {
-        await client.query('begin');
+        await client.query('begin;'+setup);
         const result = await fn(client);
         await client.query('commit');
         return result;
@@ -122,13 +130,14 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
   } else {
     const { PGlite } = await import('@electric-sql/pglite');
     const lite = new PGlite(dataDir==='memory' ? undefined : dataDir);
-    transaction = fn=>lite.transaction(fn);
+    transaction = (fn,setup)=>lite.transaction(async tx=>{ if (setup) await tx.query(setup); return fn(tx); });
     close = ()=>lite.close();
   }
 
   // Only validated identifiers are interpolated. The search path expires at
   // commit/rollback even when the next request reuses this pool connection.
-  const scoped = (tx,slug)=>tx.query(`set local search_path to "cg_${slug}", pg_catalog`);
+  const scope = slug=>`set local search_path to "cg_${slug}", pg_catalog`;
+  const scoped = (tx,slug)=>tx.query(scope(slug));
   const rows = tx=>async (sql,args)=>(await tx.query(sql,args)).rows;
   const ddl = (tx,sql)=>url ? tx.query(sql) : tx.exec(sql);
   async function init(tx,slug) {
@@ -149,10 +158,25 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
     if ((await q("select count(*)::int as n from pg_constraint where conrelid='linked_slots'::regclass and contype='p' and array_length(conkey,1)=1"))[0].n)
       await ddl(tx,'alter table linked_slots drop constraint linked_slots_pkey, add primary key(uid,slot)');
     await vault(key,slug).migrate(q,previousKey && vault(previousKey,slug));
+    await q('insert into cg_release values(1,$1) on conflict(id) do update set version=$1',[RELEASE]);
   }
+  // A server that wakes up often must not repeat the whole upgrade. Every workspace has to carry this
+  // release's mark, and the key is still verified for each one.
+  const current = ()=>transaction(async tx=>{
+    const q=rows(tx);
+    const marked = async slug=>(await q('select to_regclass($1) as t',[`"cg_${slug}".cg_release`]))[0].t &&
+      (await q(`select version from "cg_${slug}".cg_release where id=1`))[0]?.version===RELEASE;
+    if (!await marked('main')) return false;
+    for (const {slug} of await q(listSql)) {
+      if (!validSlug(slug) || !await marked(slug)) return false;
+      await scoped(tx,slug);
+      await vault(key,slug).migrate(q);
+    }
+    return true;
+  });
   const listSql='select slug from cg_main.cg_workspaces order by slug';
   try {
-    await transaction(async tx=>{
+    if (previousKey || freshOnly || !await current()) await transaction(async tx=>{
       const q=rows(tx);
       if (url) await q('select pg_advisory_xact_lock(791255901)');
       if (freshOnly && (await q("select to_regclass('cg_main.settings') is not null or to_regclass('public.settings') is not null as occupied"))[0].occupied)
@@ -166,10 +190,7 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
   } catch(e) { await close(); throw e; }
   const view = slug=>{
     const v=vault(key,slug);
-    const atomic = fn=>transaction(async tx=>{
-      await scoped(tx,slug);
-      return fn(async (sql,args)=>(await rows(tx)(sql,args)).map(v.decode));
-    });
+    const atomic = fn=>transaction(tx=>fn(async (sql,args)=>(await rows(tx)(sql,args)).map(v.decode)),scope(slug));
     const query=(sql,args)=>atomic(q=>q(sql,args));
     return {slug,query,atomic,protect:v.protect,
       one:async (sql,args)=>(await query(sql,args))[0],

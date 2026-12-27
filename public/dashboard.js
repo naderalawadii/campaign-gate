@@ -74,7 +74,7 @@ function decisions({ stats, campaigns, numbers, conversations, contacts }) {
 }
 
 pages.home = async () => {
-  const [stats, campaigns, numbers, conversations, contacts] = [await api('stats'), await api('campaigns'), await api('numbers'), await api('conversations'), await api('contacts')];
+  const [stats, campaigns, numbers, conversations, contacts] = await Promise.all(['stats', 'campaigns', 'numbers', 'conversations', 'contacts'].map(p => api(p)));
   const fresh = !state.seenHome; state.seenHome = true;
   // Fourteen calendar days, quiet ones included.
   const byDay = Object.fromEntries(stats.daily.map(d => [d.day, d]));
@@ -87,7 +87,7 @@ pages.home = async () => {
 
   // Refresh quietly while the dashboard is open and nobody is typing.
   clearTimeout(state.refresh);
-  state.refresh = setTimeout(() => { if (state.page === 'home' && !document.hidden && !document.querySelector('.drawer')) render(); }, 30000);
+  state.refresh = setTimeout(() => { if (state.page === 'home' && !document.hidden && !document.querySelector('.drawer')) render({ quiet: true }).catch(() => {}); }, 30000);
 
   return h('div', { class: fresh ? 'fresh' : '' },
     head(caption('لوحة القرار'), h('span', {}, h('span', { class: 'live' }), ` مباشر، بيتحدث كل 30 ثانية`),

@@ -41,7 +41,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
 
   // Keys and secrets are write-only: they are never sent back to the browser.
   const publicSettings = async (user = { role: 'owner' }) => {
-    const { llm_api_key, wa_app_secret, composio_api_key, fallback_key, ...rest } = await settings();
+    const { llm_api_key, wa_app_secret, composio_api_key, fallback_key, owner_profile, ...rest } = await settings(); // The owner's photos are served by profiles.
     rest.wa_verify_saved=Boolean(rest.wa_verify_token);
     rest.webhook_saved=Boolean(rest.webhook_url);
     delete rest.wa_verify_token; delete rest.webhook_url;
@@ -54,8 +54,18 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     : typeof value === 'object' && value ? Object.entries(value).filter(([, v]) => v && v.length !== 0).map(([k, v]) => `${k}: ${describe(v, depth + 1)}`).join(depth ? ' | ' : '\n') : String(value);
   const profileText = s => { try { return describe(JSON.parse(s.profile || '{}')).slice(0, 12000); } catch { return ''; } };
 
-  const me = async user => ({ id: sender(user), name: user.id ? user.name : (await settings()).owner_name, email: user.id ? user.email : (await settings()).owner_email,
+  const identity = (user, s) => ({ id: sender(user), name: user.id ? user.name : s.owner_name, email: user.id ? user.email : s.owner_email,
     role: user.role, workspace:db.slug, roleName: auth.ROLES[user.role], builtIn: !user.id });
+  const me = async user => identity(user, await settings());
+  const parseObj = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
+
+  // Everything around the page in one answer: who is signed in, the logo and how many drafts wait.
+  async function shell(user) {
+    const [s, row] = await Promise.all([settings(), db.one(`select (select count(*)::int from messages where status in ('draft','approved','unconfirmed')) waiting,
+      (select profile from users where id=$1) as profile`, [sender(user)])]);
+    return { user: { ...identity(user, s), photo: parseObj(user.id ? row.profile : s.owner_profile).photo || '' }, waiting: row.waiting,
+      setup_done: s.setup_done, company: s.company, company_logo: s.company_logo };
+  }
 
   const ask = (s, input) => generate(llm,s,input);
 
@@ -101,8 +111,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
 
   const context = async id => {
     const enrollment = await db.one('select * from enrollments where id=$1', [id]) || fail('المحادثة مش موجودة', 404);
-    const contact = await db.one('select * from contacts where id=$1', [enrollment.contact_id]);
-    const campaign = await db.one('select * from campaigns where id=$1', [enrollment.campaign_id]);
+    const [contact, campaign] = await Promise.all([db.one('select * from contacts where id=$1', [enrollment.contact_id]), db.one('select * from campaigns where id=$1', [enrollment.campaign_id])]);
     const number = await db.one('select * from numbers where id=$1', [enrollment.number_id || campaign.number_id]);
     const history = await db.query(`select * from messages where enrollment_id=$1 and status in ('sent','received') order by (kind<>'import'), case when kind='import' then sent_at end, id`, [id]);
     const live = history.filter(m => m.kind !== 'import'); // imported chats are for reading and context only
@@ -591,6 +600,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     })],
     ['GET', /^\/api\/settings$/, (_, __, user) => publicSettings(user)],
     ['GET', /^\/api\/me$/, (_, __, user) => me(user)],
+    ['GET', /^\/api\/shell$/, (_, __, user) => shell(user)],
     ['PUT', /^\/api\/me$/, async (_, b, user) => {
       const name = String(b.name || '').trim().slice(0, 80) || fail('الاسم مطلوب');
       if (user.id) await db.query('update users set name=$2 where id=$1', [user.id, name]);
@@ -746,14 +756,13 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/profiles$/, async () => {
       const s = await settings();
-      const parse = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
-      const team = [{ id: 0, name: s.owner_name, email: s.owner_email, role: 'owner', profile: parse(s.owner_profile) },
-        ...(await db.query('select id,name,email,role,profile from users where active order by id')).map(u => ({ ...u, profile: parse(u.profile) }))];
-      for (const m of team) {
+      const team = [{ id: 0, name: s.owner_name, email: s.owner_email, role: 'owner', profile: parseObj(s.owner_profile) },
+        ...(await db.query('select id,name,email,role,profile from users where active order by id')).map(u => ({ ...u, profile: parseObj(u.profile) }))];
+      await Promise.all(team.map(async m => {
         m.roleName = auth.ROLES[m.role];
         m.stats = await db.one(`select count(*)::int sent, count(distinct e.id) filter (where e.last_in_at is not null)::int replied, count(distinct e.id) filter (where e.status='won')::int won
           from messages x join enrollments e on e.id=x.enrollment_id where x.approved_by=$1 and x.status='sent'`, [m.id]);
-      }
+      }));
       return team;
     }],
     ['PUT', /^\/api\/me\/profile$/, async (_, b, user) => {
@@ -837,7 +846,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['GET', /^\/api\/numbers$/, async (_, b, user) => {
       const { timezone } = await settings();
       const list = await db.query('select * from numbers where managed_by is null or managed_by=$1 order by id', [sender(user)]);
-      for (const n of list) n.sent_today = await sentToday(n.id, timezone);
+      await Promise.all(list.map(async n => { n.sent_today = await sentToday(n.id, timezone); }));
       return list.map(publicNumber);
     }],
     // Try the agent on a sample message. Nothing is stored or sent.
@@ -1134,18 +1143,19 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       await checkHealth(e.campaign_id);
       return { ok: true };
     }],
-    ['GET', /^\/api\/stats$/, async () => ({
-      ...await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from contacts where opted_out) opted_out,
+    ['GET', /^\/api\/stats$/, async () => {
+      const [totals, events, sources, daily] = await Promise.all([db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from contacts where opted_out) opted_out,
         (select count(*)::int from messages where direction='out' and status='sent' and kind not in ('import','echo')) sent, (select count(*)::int from messages where direction='in' and kind<>'import') replies,
         (select count(*)::int from enrollments where status='won') won, (select count(*)::int from messages where status in ('draft','approved','unconfirmed')) waiting`),
-      events: await db.query('select * from events order by id desc limit 30'),
-      sources: await db.query(`select coalesce(nullif(k.source_type,''),'غير محدد') source, count(distinct k.id)::int contacts,
+      db.query('select * from events order by id desc limit 30'),
+      db.query(`select coalesce(nullif(k.source_type,''),'غير محدد') source, count(distinct k.id)::int contacts,
         count(distinct k.id) filter (where e.last_in_at is not null)::int replied, count(distinct k.id) filter (where e.status='won')::int won
         from contacts k left join enrollments e on e.contact_id=k.id group by 1 order by 2 desc`),
-      daily: await db.query(`select to_char(coalesce(sent_at, created_at) at time zone $1, 'YYYY-MM-DD') as day,
+      settings().then(s => db.query(`select to_char(coalesce(sent_at, created_at) at time zone $1, 'YYYY-MM-DD') as day,
         count(*) filter (where direction='out')::int sent, count(*) filter (where direction='in')::int replies
-        from messages where status in ('sent','received') and kind<>'import' group by 1 order by 1 desc limit 14`, [(await settings()).timezone])
-    })],
+        from messages where status in ('sent','received') and kind<>'import' group by 1 order by 1 desc limit 14`, [s.timezone]))]);
+      return { ...totals, events, sources, daily };
+    }],
     ['GET', /^\/api\/export$/, async (_, b, user) => ({ csv: toCsv(await db.query(`select k.phone,k.name,k.company,c.name campaign,e.status,e.last_out_at,e.last_in_at,k.opted_out
       from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id join numbers n on n.id=coalesce(e.number_id,c.number_id) where n.managed_by is null or n.managed_by=$1 order by e.id`,[sender(user)]),
       ['phone', 'name', 'company', 'campaign', 'status', 'last_out_at', 'last_in_at', 'opted_out']) })]

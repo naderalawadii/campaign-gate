@@ -338,3 +338,12 @@ body.modal-open{overflow:hidden}
 .map-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,2fr);gap:10px;align-items:center;margin-bottom:8px}
 .check{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.check input{width:20px;height:20px;flex:none}
 summary{cursor:pointer;font-weight:600;min-height:32px}
+/* Every press shows that it was received, before its result arrives. */
+.btn[aria-busy=true]::before{content:"";width:14px;height:14px;flex:none;border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:turn .7s linear infinite}
+.btn[aria-busy=true] .i{display:none}
+.nav:active,.tabbtn:active,.conv:active,.chip:active,.btn:not([disabled]):active{opacity:.7}
+.loading::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:99;background:var(--mint);transform-origin:right;animation:grow 1.2s ease-out infinite}
+.skeleton i{display:block;height:120px;border-radius:16px;background:var(--panel);animation:pulse 1.4s ease-in-out infinite}.skeleton i:first-child{height:48px;width:50%}
+.boot{padding:24px 28px;max-width:900px;margin:auto}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.loading::before,.skeleton i,.btn[aria-busy=true]::before{animation:none}}
