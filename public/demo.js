@@ -132,6 +132,11 @@ async function demoApi(path, method, body) {
   if (root === 'numbers') {
     if (post && action === 'pause') { by('numbers', id).paused = body.paused; return {}; }
     if (post && action === 'subscribe') return { ok: true };
+    if (method === 'DELETE') {
+      const n = by('numbers', id);
+      if (db.enrollments.some(e => e.number_id === n.id) || db.campaigns.some(c => c.number_id === n.id)) throw new Error('الرقم عليه محادثات أو حملات، فمش هيتحذف. وقّفه بدل الحذف.');
+      db.numbers.splice(db.numbers.indexOf(n), 1); return { ok: true };
+    }
     if (post) { if (!body.phone) throw new Error('رقم غلط'); db.numbers.push({ id: db.next++, label: body.label || body.phone, phone: body.phone, daily_cap: Math.min(Number(body.daily_cap) || 20, 50), paused: false, provider: body.provider }); return {}; }
     return clone(db.numbers.map(n => ({ ...n, sent_today: db.messages.filter(m => m.status === 'sent' && m.sent_at.slice(0, 10) === now.slice(0, 10) && by('enrollments', m.enrollment_id).number_id === n.id).length })));
   }

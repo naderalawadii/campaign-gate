@@ -706,6 +706,19 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const warning = provider === 'cloud' ? await subscribeReplies(row) : '';
       return { ...publicNumber(row), ...(warning && { warning }) };
     }],
+    // Only a number with no contacts, conversations or campaigns: history is never deleted with it.
+    ['DELETE', /^\/api\/numbers\/(\d+)$/, async ([id]) => {
+      const n = await db.one('select id from numbers where id=$1', [id]) || fail('الرقم مش موجود', 404);
+      const campaigns = await db.query('select type, number_id, number_ids from campaigns');
+      const used = campaigns.some(c => c.type !== 'inbound' && (c.number_id === n.id || JSON.parse(c.number_ids || '[]').includes(n.id)))
+        || await db.one(`select 1 x from contacts where number_id=$1::int
+          union all select 1 from enrollments e join campaigns c on c.id=e.campaign_id where coalesce(e.number_id,c.number_id)=$1::int limit 1`, [n.id]);
+      if (used) fail('الرقم عليه محادثات أو حملات، فمش هيتحذف عشان السجل ما يضيعش. وقّفه بدل الحذف.', 409);
+      await db.query(`delete from campaigns where type='inbound' and number_id=$1`, [n.id]);
+      await db.query('delete from wa_names where number_id=$1', [n.id]);
+      await db.query('delete from numbers where id=$1', [n.id]);
+      return { ok: true };
+    }],
     ['POST', /^\/api\/numbers\/(\d+)\/label$/, async ([id], b) => {
       const label = String(b.label || '').trim().slice(0, 60) || fail('اكتب اسم الرقم');
       const n = await db.one('update numbers set label=$2 where id=$1 returning *', [id, label]) || fail('الرقم مش موجود', 404);

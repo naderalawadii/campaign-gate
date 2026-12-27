@@ -56,4 +56,10 @@ test('a Business app number syncs old chats only on request, and phone replies s
 
   whatsapp.signup = async () => ({ access_token: 'biz', phone_number_id: '777', phone: '201000000777', name: 'x', on_biz_app: false });
   assert.match((await call('signup/finish', 'POST', { code: 'c', waba_id: '42' })).data.warning, /Register/);
+
+  // A number is removable only while it has no history.
+  const [used, fresh] = (await call('numbers')).data;
+  assert.strictEqual((await call(`numbers/${used.id}`, 'DELETE')).status, 409);
+  assert.strictEqual((await call(`numbers/${fresh.id}`, 'DELETE')).status, 200);
+  assert.deepStrictEqual((await call('numbers')).data.map(n => n.id), [used.id]);
 });

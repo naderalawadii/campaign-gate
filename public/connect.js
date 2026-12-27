@@ -128,6 +128,11 @@ async function starterForm(number) {
     }, 'go', 'check'), out));
 }
 
+function removeNumber(number) {
+  close = drawer('حذف الرقم', h('div', {}, h('p', {}, number.label), h('p', { class: 'muted', dir: 'ltr' }, number.phone),
+    h('p', {}, 'الرقم هيتشال من الأداة نهائياً، ومفيش رجوع. حساب WhatsApp نفسه مش هيتأثر.'),
+    btn('احذف الرقم', async () => { await api(`numbers/${number.id}`, 'DELETE'); close(); toast('الرقم اتحذف'); await render(); }, 'go', 'check', 'delete-number')));
+}
 function renameNumber(number) {
   const label = input(number.label, { maxlength: 60, placeholder: 'مثال: رقم المبيعات' });
   let close;
@@ -238,7 +243,8 @@ pages.settings = async () => {
       tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.sync_status && tag(n.sync_status === 'declined' ? 'رفض مشاركة القديم' : n.sync_status === 'requested' ? 'المزامنة اتطلبت' : `مزامنة القديم ${n.sync_status.split(':')[1]}%`, n.sync_status === 'declined' ? 'warn' : 'ok'), n.paused && tag('واقف', 'warn'),
       btn('غير الاسم', () => renameNumber(n), 'sm'),
       n.provider === 'cloud' && btn('قوالب جاهزة', () => starterForm(n), 'sm'),
-      n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'))),
+      n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'),
+      owner && btn('حذف', () => removeNumber(n), 'sm'))),
       !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
       card('استقبال الردود (Cloud API)', h('p', { class: 'muted' }, 'حط الرابط ده في إعدادات Webhook للتطبيق واشترك في حقل messages.'), h('p', { dir: 'ltr' }, (location.protocol === 'https:' ? location.origin : 'https://your-domain') + '/webhook'),
         h('div', { class: 'fields' }, field('Verify Token (كلمة تختارها)', verify), field('App Secret', secret)), btn('حفظ', save(() => ({ wa_verify_token: verify.value, wa_app_secret: secret.value })), 'go'))],
