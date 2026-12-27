@@ -35,7 +35,17 @@ npm start
 
 شاشة QR تفرق بين حالتين: **غير مُعدّ** (LINKED_KEY مش مضاف للوحة) و**Worker غير متصل** (المفتاح موجود لكن مفيش Heartbeat حديث من الخدمة). لازم تظهر حالة الاتصال سليمة قبل الضغط على ربط الجهاز؛ الطلبات الجديدة لا تُترك معلّقة لو مفيش Worker متاح. حالة Worker مش قياس لجودة Meta أو ضمان عدم حظر الرقم.
 
-لو التطبيق مستضاف على Vercel، استخدم Worker على VPS دائم أو جهاز شغال طول الوقت. لا تضع جلسات WhatsApp Web أو متصفح Chromium داخل Vercel Functions. لا تشارك قيمة المفاتيح مع الدعم أو ترفعها على GitHub.
+لو التطبيق مستضاف على Vercel، شغّل خدمة QR كـ Vercel Daemon (القسم التالي)، أو Worker على VPS دائم. لا تضع جلسات WhatsApp Web أو متصفح Chromium داخل Vercel Functions. لا تشارك قيمة المفاتيح مع الدعم أو ترفعها على GitHub.
+
+## خدمة QR على Vercel (Daemons)
+
+Vercel Daemons لسه Public Beta، وبتشغّل المتصفح باستمرار بجوار اللوحة من `worker/Dockerfile`. **الخدمة مقفولة افتراضيًا** عشان ما تعملش تكلفة من غير موافقتك. نسخة واحدة 2GB محتاجة باقة Pro، لأن حصة Hobby بتخلص خلال أيام. راجع [أسعار Vercel](https://vercel.com/pricing) و[Neon](https://neon.com/pricing) قبل التشغيل؛ القاعدة كمان هتفضل شغالة طول الوقت.
+
+1. أضف LINKED_KEY لبيئة Production في Vercel، واعمل Redeploy.
+2. شغّل نسخة **واحدة** فقط: `vercel daemons scale qr iad1=1`. للإيقاف استخدم `iad1=0`.
+3. راجع السجل: `vercel logs --query 'source:daemon'`. لازم يظهر `Chrome is ready` ثم `QR worker is active`.
+
+القرص هناك بيتمسح مع كل إعادة تشغيل، فـ `SESSION_STORE=database` بيحفظ نسخة من الجلسة في القاعدة مشفرة بمفتاح LINKED_KEY. اللي معاه القاعدة والمفتاح يقدر يستخدم الجهاز المرتبط، فاحميهم هم والنسخ الاحتياطية. تغيير LINKED_KEY محتاج ربط جديد. فصل الجلسة بيمسح النسخة المحفوظة. قفل في القاعدة بيمنع خدمتين من فتح نفس الجلسة وقت التحديث. الـ sandbox بتاع Chrome لازم يفضل شغال.
 
 ## تجربة المستخدم
 

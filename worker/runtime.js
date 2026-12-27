@@ -1,8 +1,9 @@
 import { seal } from '../src/linked.js';
 
-export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now = () => new Date(), capacity = 4 }) {
+export function runtime({ db, hooks, key, createClient, renderQR, cleanup, save, now = () => new Date(), capacity = 4 }) {
   const running = new Map();
   const attempts = new Map();
+  let ended = false;
   const stamp = () => now().toISOString();
   const expires = slot => now() - new Date(slot.started) > 180000;
 
@@ -34,6 +35,15 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
     await cleanup(slot.generation);
     await db.query("update linked_slots set state='pending',qr='' where generation=$1 and state in ('pending','qr')",[slot.generation]);
   }
+
+  // A linked session that failed to open is kept and opened again. Only WhatsApp asking for a new QR ends it.
+  async function reopen(slot,item) {
+    running.delete(slot.generation);
+    item.client.removeAllListeners();
+    await destroy(item.client);
+  }
+
+  const store = slot => save?.(slot.generation).catch(() => console.error('Could not store a linked session.'));
 
   function start(slot) {
     attempts.set(slot.generation,(attempts.get(slot.generation) || 0)+1);
@@ -70,7 +80,10 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
         if (!row || !current()) return failed();
         Object.assign(slot,row);
         item.active = true;
+        attempts.delete(slot.generation);
         item.since = +now();
+        // WhatsApp Web needs about a minute to finish writing a new session.
+        item.saveAt = +now()+60000;
       } catch { failed(); }
     });
     client.on('message_create',async msg => {
@@ -96,7 +109,11 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
         await db.log('linked_inbound_attention',{ uid:slot.uid }).catch(failed);
       }
     });
-    client.initialize().catch(startupFailed);
+    // Stopping during startup can leave a browser that opened afterwards.
+    client.initialize().catch(() => {
+      if (slot.phone && !item.active && !item.failed) item.reopen = true;
+      startupFailed();
+    }).finally(() => { if (!current()) return destroy(client); });
   }
 
   async function tick() {
@@ -107,10 +124,13 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
     const rows = await db.query(`select l.*, (l.uid=0 or (u.active and u.role in ('manager','agent','admin','sales'))) as allowed
       from linked_slots l left join users u on u.id=l.uid where l.state in ('pending','qr','ready','closing') order by l.started`);
     for (const slot of rows) {
+      if (ended) return;
       const item = running.get(slot.generation);
       if (!slot.allowed || slot.state==='closing') { await close(slot,'off'); continue; }
       if (item?.failed && item.retry && !item.scanned && !expires(slot) && attempts.get(slot.generation)<4) { await restart(slot,item); continue; }
-      if (item?.failed || (item && !item.active && +now()-item.launched>180000)) { await close(slot,'failed'); continue; }
+      const stuck = item && !item.active && +now()-item.launched>180000;
+      if (slot.phone && (item?.reopen || (stuck && !item.failed)) && attempts.get(slot.generation)<4) { await reopen(slot,item); continue; }
+      if (item?.failed || stuck) { await close(slot,'failed'); continue; }
       if (slot.state!=='ready' && expires(slot)) { await close(slot,'expired'); continue; }
       if (!item) {
         if (typeof capacity === "function" ? capacity() : running.size < capacity) start(slot);
@@ -122,6 +142,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
         await db.query("update linked_slots set seen_at=$2 where generation=$1 and state='ready'",[slot.generation,stamp()]);
         item.since=+now();
       }
+      if (save && +now()>item.saveAt) { item.saveAt=+now()+1800000; await store(slot); }
       item.busy=true;
       try {
         await hooks.flush(slot,async (phone,body) => {
@@ -135,9 +156,13 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
       } finally { item.busy=false; }
     }
   }
-  return { tick, size:()=>running.size, stop:async () => {
-    const clients = [...running.values()];
+  return { tick, size:()=>running.size, stop:async ({ keep=true }={}) => {
+    ended = true;
+    const items = [...running];
     running.clear();
-    await Promise.allSettled(clients.map(i=>destroy(i.client)));
+    await Promise.allSettled(items.map(async ([generation,item]) => {
+      await destroy(item.client);
+      if (keep && item.active && !item.failed) await store({ generation });
+    }));
   } };
 }
