@@ -31,20 +31,12 @@ export function checkContent(body) {
   return reasons;
 }
 
-export const hasConsent = c => {
-  const d = Date.parse(c.consent_date);
-  return Boolean(String(c.consent_source || '').trim()) && /^\d{4}-\d{2}-\d{2}$/.test(c.consent_date || '') && !Number.isNaN(d) && new Date(d).toISOString().slice(0,10) === c.consent_date && d <= Date.now();
-};
-
-export const linkedConsent = (contact,now) => hasConsent(contact) && Boolean(String(contact.consent_text || '').trim()) &&
-  now >= Date.parse(contact.consent_date) && now - Date.parse(contact.consent_date) <= 90 * 864e5;
-
 export function localHour(now = new Date(), timeZone = 'Africa/Cairo') {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
 }
 
 // Outbound conditions are the campaign owner's extra restrictions. They can only be stricter than LIMITS.
-export const OUTBOUND_DEFAULTS = { cities: '', titles: '', sources: '', consent_max_days: 180, days: [0, 1, 2, 3, 4], from_hour: 10, to_hour: 18,
+export const OUTBOUND_DEFAULTS = { cities: '', titles: '', days: [0, 1, 2, 3, 4], from_hour: 10, to_hour: 18,
   daily_limit: 10, max_first_chars: 450, no_links_first: true };
 
 export function cleanConditions(input = {}) {
@@ -53,8 +45,7 @@ export function cleanConditions(input = {}) {
   const days = [...new Set((Array.isArray(c.days) ? c.days : []).map(Number))].filter(d => d >= 0 && d <= 6);
   const from = num(c.from_hour, LIMITS.quietEnd, LIMITS.quietStart - 1, OUTBOUND_DEFAULTS.from_hour);
   return {
-    cities: String(c.cities || ''), titles: String(c.titles || ''), sources: String(c.sources || ''),
-    consent_max_days: num(c.consent_max_days, 1, 365, 180), days: days.length ? days : OUTBOUND_DEFAULTS.days,
+    cities: String(c.cities || ''), titles: String(c.titles || ''), days: days.length ? days : OUTBOUND_DEFAULTS.days,
     from_hour: from, to_hour: num(c.to_hour, from + 1, LIMITS.quietStart, Math.max(18, from + 1)),
     daily_limit: num(c.daily_limit, 1, LIMITS.maxDailyCap, 10), max_first_chars: num(c.max_first_chars, 100, LIMITS.maxChars, 450),
     no_links_first: c.no_links_first !== false
@@ -66,12 +57,10 @@ const listed = (value, list) => {
   return !items.length || items.some(i => norm(value).includes(i));
 };
 
-export function matchTargeting(contact, c, now = new Date()) {
+export function matchTargeting(contact, c) {
   const reasons = [];
   if (!listed(contact.city, c.cities)) reasons.push('المدينة خارج شروط الحملة');
   if (!listed(contact.title, c.titles)) reasons.push('المسمى الوظيفي خارج شروط الحملة');
-  if (!listed(contact.consent_source, c.sources)) reasons.push('مصدر الموافقة خارج شروط الحملة');
-  if ((now - Date.parse(contact.consent_date)) / 864e5 > c.consent_max_days) reasons.push(`الموافقة أقدم من ${c.consent_max_days} يوم`);
   return reasons;
 }
 
@@ -85,7 +74,7 @@ export function checkFirstMessage(body, c) {
 const weekday = (now, timeZone) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(now));
 
 function checkOutbound({ contact, campaignSentToday, now, timeZone, conditions }) {
-  const reasons = matchTargeting(contact, conditions, now);
+  const reasons = matchTargeting(contact, conditions);
   const hour = localHour(now, timeZone);
   if (!conditions.days.includes(weekday(now, timeZone))) reasons.push('النهارده مش من أيام إرسال الحملة');
   if (hour < conditions.from_hour || hour >= conditions.to_hour) reasons.push(`ساعات الحملة من ${conditions.from_hour} إلى ${conditions.to_hour}`);
@@ -97,7 +86,7 @@ function checkOutbound({ contact, campaignSentToday, now, timeZone, conditions }
 export function checkSend({ contact, campaign, enrollment, number, sentToday, campaignSentToday = 0, isReply, now = new Date(), timeZone }) {
   const reasons = [];
   if (contact.opted_out) reasons.push('العميل طلب الإيقاف');
-  // Someone who wrote first may be answered for 24 hours: their own recorded message is the basis. It never counts as campaign consent.
+  // Someone who wrote first may be answered for 24 hours: after that it takes a new message from them, or a campaign.
   // The same holds for a conversation left behind by a deleted campaign.
   const answering = (campaign.type === 'inbound' || campaign.status === 'deleted') && isReply && Boolean(enrollment.last_in_at) && now - new Date(enrollment.last_in_at) < 24 * 36e5;
   if (number.provider === 'linked') {
@@ -105,12 +94,10 @@ export function checkSend({ contact, campaign, enrollment, number, sentToday, ca
     if (isReply && !(enrollment.last_in_at && age >= 0 && age < 24 * 36e5)) reasons.push('انتهت مهلة الرد على الواتساب العادي');
     if (!isReply) {
       if (campaign.type === 'inbound' || enrollment.last_out_at) reasons.push('استنى رد العميل قبل أي متابعة');
-      if (!linkedConsent(contact,now))
-        reasons.push('مطلوب نص موافقة صريحة خلال آخر 90 يوم');
       if (sentToday >= 5) reasons.push('حد الواتساب العادي 5 محادثات جديدة في اليوم');
     }
   }
-  if (!answering && !hasConsent(contact)) reasons.push('مفيش موافقة موثقة (المصدر والتاريخ)');
+  if (campaign.type === 'inbound' && !answering) reasons.push('استنى رسالة جديدة من العميل، أو ضيفه لحملة');
   if (campaign.status !== 'active' && !(campaign.status === 'deleted' && answering)) reasons.push('الحملة مش مفعلة');
   if (number.paused) reasons.push('الرقم موقوف');
   if (contact.number_id && contact.number_id !== number.id) reasons.push('العميل مرتبط برقم تاني، ومفيش تدوير أرقام');

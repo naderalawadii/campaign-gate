@@ -59,7 +59,7 @@ test('linked device, scoped QR, opt-in campaign, optional replies and revocation
   assert.equal(mine.access_token,undefined);
   await call('numbers',{...cloud,provider:'cloud'},token,409);
   const from='201011111111';
-  await call('contacts',{phone:from,consent_source:'فورم',consent_date:'2026-12-25',consent_text:'أوافق على التواصل على واتساب'});
+  await call('contacts',{phone:from});
   const c=await call('campaigns',{number_id:line.id,name:'حملة',goal:'اجتماع'});
   await call('campaigns/'+c.id+'/enroll',{});
   await call('campaigns/'+c.id+'/status',{status:'active'});
@@ -67,15 +67,16 @@ test('linked device, scoped QR, opt-in campaign, optional replies and revocation
   const [m]=await call('queue');
   assert.ok(m);
   await call('messages/'+m.id+'/approve',{},agent,403);
-  await call('messages/'+m.id+'/approve',{body:'https://example.com إيقاف'},token,422);
+  await call('messages/'+m.id+'/approve',{body:'https://example.com'},token,422);
   const approve='messages/'+m.id+'/approve';
-  assert.equal((await call(approve,{})).queued,true);
+  assert.equal((await call(approve,{body:'النص بعد التعديل'})).queued,true);
   await call(approve,{},token,409);
   await call('messages/'+m.id+'/sent',{},token,409);
   assert.equal(sent.length,0);
   await service.tick();await service.tick();
   assert.equal(sent.length,1);
   assert.equal(sent[0].to,from+'@c.us');
+  assert.ok(JSON.stringify(sent[0]).includes('النص بعد التعديل'),'the edited text is what goes out');
   const inbound=async(id,body,phone=from)=>client.listeners('message')[0]({from:phone+'@c.us',body,type:'chat',timestamp:+now()/1000,id:{_serialized:id}});
   await inbound('1','ممكن تفاصيل؟');
   await service.tick();
@@ -115,16 +116,14 @@ test('linked device, scoped QR, opt-in campaign, optional replies and revocation
   assert.equal((await call('numbers'))[0].auto_reply,false);
 });
 
-test('linked campaign requires evidence, cap and no repeated introductions',()=>{
+test('linked campaign keeps its cap, opt-outs and no repeated introductions',()=>{
   const run=(contact={},enrollment={},sentToday=0)=>checkSend({number:{provider:'linked',daily_cap:5},
-    campaign:{type:'warm',status:'active',max_followups:2},contact:{consent_date:'2026-12-12',consent_source:'form',...contact},
+    campaign:{type:'warm',status:'active',max_followups:2},contact,
     enrollment,sentToday,now:new Date('2026-12-27T10:00Z'),timeZone:'Africa/Cairo'});
-  assert.ok(run().length);
-  const yes={consent_text:'agreed'};
-  assert.deepEqual(run(yes),[]);
-  assert.ok(run(yes,{},5).length);
-  assert.ok(run(yes,{last_out_at:'2026-12-18'}).length);
-  assert.ok(run({...yes,consent_date:'2026-01-01'}).length);
+  assert.deepEqual(run(),[]);
+  assert.ok(run({},{},5).length);
+  assert.ok(run({},{last_out_at:'2026-12-18'}).length);
+  assert.ok(run({opted_out:true}).length);
 });
 
 test('verified Cloud API number belongs to given business account',async()=>{

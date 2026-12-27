@@ -17,7 +17,7 @@ function syncCard(settings, connected) {
   const row = (slug, title, what, ...controls) => h('div', { class: 'item' }, h('div', { class: 'row' }, brand(title, '', slug), h('b', {}, title), need(slug)), h('p', { class: 'muted' }, what), controls);
   const done = text => async () => { toast(text); await render(); };
   return card(caption('المزامنة والإجراءات'),
-    row('hubspot', 'HubSpot', 'استيراد جهات الاتصال (من غير موافقة لحد ما توثقها)، وإرسال اللي ردوا للـ CRM.', field(caption('إرسال تلقائي للـ CRM'), push),
+    row('hubspot', 'HubSpot', 'استيراد جهات الاتصال، وإرسال اللي ردوا للـ CRM.', field(caption('إرسال تلقائي للـ CRM'), push),
       h('div', { class: 'row' }, btn(caption('حفظ'), async () => { await api('settings', 'PUT', { hubspot_push: push.value }); await done(caption('اتحفظ'))(); }, 'sm'),
         btn(caption('استورد من HubSpot'), async () => { const r = await api('sync/hubspot/import', 'POST', {}); await done(`اتسجل ${r.imported} من HubSpot`)(); }, 'sm go', null, 'hubspot-import'),
         btn(caption('ابعت اللي ردوا'), async () => { const r = await api('sync/hubspot/push', 'POST', {}); toast(`اتبعت ${r.pushed}${r.failed ? '، وفشل ' + r.failed : ''}`); }, 'sm'))),
@@ -247,13 +247,13 @@ pages.settings = async () => {
     h('div',{class:'row'},linked.state==='ready' ? tag(caption('متصل • ')+linked.phone,'ok') :
       tag(({off:caption('مش مربوط'),pending:caption('جاري الربط'),qr:caption('الكود جاهز'),closing:caption('جاري الفصل'),offline:caption('الخدمة غير متاحة')})[linked.state] || caption('مطلوب إعادة الربط'),'warn'),
       btn(caption('إدارة الجلسة'),()=>drawer(caption('واتساب عادي بـ QR'),linkedPanel()),'sm')),
-    h('p',{class:'muted'},caption('5 محادثات جديدة يوميًا بحد أقصى. وثّق نص الموافقة ومصدرها وتاريخها خلال آخر 90 يوم. ممنوع المتابعة قبل الرد. الحظر يظل ممكن. أثناء الفصل راجع الأجهزة المرتبطة على تليفونك.')));
+    h('p',{class:'muted'},caption('5 محادثات جديدة يوميًا بحد أقصى. ممنوع المتابعة قبل الرد. الحظر يظل ممكن. أثناء الفصل راجع الأجهزة المرتبطة على تليفونك.')));
   if (!owner) return [head(caption('أرقامي'),'اربط رقم شغل خاص بحسابك. إعدادات Webhook المشتركة عند المالك.',btn(caption('ربط رقم'),addNumber,'go','plus')),
     session, ...numbers.filter(n=>n.managed_by===state.user.id).map(n=>card(n.label,tag(n.provider==='linked'?caption('واتساب عادي'):'Cloud API'),replyControls(n),
       btn(n.paused?caption('شغّل الرقم'):caption('إيقاف طوارئ'),async()=>{await api('numbers/'+n.id+'/pause','POST',{paused:!n.paused});await render();},'sm')))];
   const section = state.section || 'numbers';
   const secret = input('', { type: 'password', placeholder: settings.wa_secret_saved ? caption('محفوظ، سيبه فاضي') : '' }), verify = input('', { type:'password', dir:'ltr', placeholder:settings.wa_verify_saved?caption('محفوظ، سيبه فاضي'):'' });
-  const cc = input(settings.country_code, { dir: 'ltr' }), tz = input(settings.timezone, { dir: 'ltr' }), booking = input(settings.booking_link, { dir: 'ltr' }), optout = input(settings.opt_out_line);
+  const cc = input(settings.country_code, { dir: 'ltr' }), tz = input(settings.timezone, { dir: 'ltr' }), booking = input(settings.booking_link, { dir: 'ltr' });
   const save = body => async () => { await api('settings', 'PUT', body()); toast(caption('اتحفظ')); await render(); };
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   file.addEventListener('change', async () => { try { await save(() => ({}))(); await api('settings', 'PUT', { company_logo: await readLogo(file.files[0]) }); await render(); } catch (e) { toast(e.message); } });
@@ -270,8 +270,8 @@ pages.settings = async () => {
     models: () => modelsCard(settings, providers),
     company: () => [card(caption('لوجو الشركة'), h('p', { class: 'muted' }, 'بيظهر جنب صورة نادر العوضي. الألوان والخط ثابتين.'), settings.company_logo ? h('img', { src: settings.company_logo, alt: '', style: 'max-height:80px;background:var(--off);padding:8px;border-radius:8px;margin-bottom:10px;display:block' }) : null, file,
       settings.company_logo ? btn(caption('شيل اللوجو'), save(() => ({ company_logo: '' })), 'sm') : null),
-      card(caption('المنطقة والرسائل'), h('div', { class: 'fields' }, field(caption('كود الدولة'), cc), field(caption('المنطقة الزمنية'), tz), field(caption('رابط الحجز'), booking), field(caption('سطر الإيقاف في أول رسالة'), optout)),
-        btn(caption('حفظ'), save(() => ({ country_code: cc.value, timezone: tz.value, booking_link: booking.value, opt_out_line: optout.value })), 'go'))]
+      card(caption('المنطقة والرسائل'), h('div', { class: 'fields' }, field(caption('كود الدولة'), cc), field(caption('المنطقة الزمنية'), tz), field(caption('رابط الحجز'), booking)),
+        btn(caption('حفظ'), save(() => ({ country_code: cc.value, timezone: tz.value, booking_link: booking.value })), 'go'))]
   };
   return [head(caption('الإعدادات'), 'الأرقام، الموديل، وهوية شركتك'),
     h('div', { class: 'tabs' }, [['numbers', caption('أرقام الواتساب')], ['models', caption('الموديلات')], ['company', caption('الشركة والمنطقة')]].map(([v, l]) => h('button', { class: 'chip' + (section === v ? ' on' : ''), 'data-tour': 'tab-' + v, onclick: () => go('settings', { section: v }) }, l))),

@@ -1,9 +1,14 @@
+// What a person typed over a draft, by message. Any redraw, such as a refused approval or approving another card, must keep it.
+const edits = new Map();
+
 // One click on a linked number sends. A manual number opens WhatsApp and waits for confirmation.
 function approval(m, done) {
   const api_ = m.provider === 'linked' || m.provider === 'cloud' || m.provider === 'composio', template = m.kind === 'template';
-  const text = area(m.body, { rows: 5, readonly: template }), after = h('div', { class: 'row' });
+  const key = `${state.demo ? 'demo' : workspacePrefix()}:${m.id}`, edit = !template && edits.get(key);
+  const text = area(edit ? edit.text : m.body, { rows: 5, readonly: template }), after = h('div', { class: 'row' });
+  text.addEventListener('input', () => edits.set(key, { text: text.value }));
   const confirmSent = async () => { await api(`messages/${m.id}/sent`, 'POST', {}); toast(caption('اتسجلت')); await done(); };
-  const reject = btn(caption('رفض'), async () => { await api(`messages/${m.id}/reject`, 'POST', {}); await done(); });
+  const reject = btn(caption('رفض'), async () => { await api(`messages/${m.id}/reject`, 'POST', {}); edits.delete(key); await done(); });
   if (m.provider==='linked' && ['sending','approved'].includes(m.status)) {
     const pending = h('div',{class:'row'},tag(m.status==='sending'?caption('جاري الإرسال'):caption('معتمدة وفي انتظار الإرسال')),m.status==='approved' && reject,btn(caption('تحديث'),done,'sm'));
     // Don't replace other unsaved edits in the approval queue.
@@ -14,11 +19,12 @@ function approval(m, done) {
     h('div', { class: 'row' }, btn(caption('اتأكدت إنها وصلت'), confirmSent, 'go'), reject));
   return h('div', { class: 'stack', 'data-tour': 'approval' }, text,
     template && h('div', { class: 'muted' }, 'قالب معتمد من Meta، بيتبعت بنصه من غير تعديل.'),
-    m.error && tag(caption('آخر محاولة: ') + m.error, 'warn'),
+    edit?.error ? tag(tr('ما اتبعتتش: ', 'Not sent: ') + edit.error, 'warn') : m.error && tag(caption('آخر محاولة: ') + m.error, 'warn'),
     h('div', { class: 'row' },
       btn(api_ ? caption('موافق وابعت') : caption('موافق'), async () => {
         let r;
-        try { r = await api(`messages/${m.id}/approve`, 'POST', { body: text.value }); } catch (e) { if (api_) await done(); throw e; }
+        try { r = await api(`messages/${m.id}/approve`, 'POST', { body: text.value }); } catch (e) { edits.set(key, { text: text.value, error: e.message }); if (api_) await done(); throw e; }
+        edits.delete(key);
         if (r.queued) { toast('اتعمدت وفي انتظار تأكيد الإرسال'); return done(); }
         if (r.sent) { toast(`اتبعتت من ${r.sendFrom}`); return done(); }
         // In the demo no link is opened: the numbers are made up and may belong to real people.
@@ -151,19 +157,19 @@ pages.inbox = async () => {
         btn(tr('المحادثات','Back to inbox'),()=>go('inbox',{mobileThread:false}),'sm'),
         callerFace(d.contact),h('strong',{dir:'auto'},d.contact.name || d.contact.phone)),
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
-      h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : imported && !d.contact.consent_source ? tag('للقراءة فقط: مفيش موافقة موثقة', 'warn') : [reply,
+      h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : imported ? tag(tr('للقراءة فقط: ضيفه لحملة أو استنى رسالة منه', 'Read only: add them to a campaign or wait for a message'), 'warn') : [reply,
         h('div', { class: 'row' }, inbound ? btn(caption('جهز ردي للموافقة'), compose, 'go', 'check') : btn(caption('سجل الرد وجهز الإجابة'), record, 'go', 'spark', 'record'),
           btn(inbound ? caption('خلي الوكيل يقترح') : caption('أعد التجهيز'), suggest))])),
     h('aside', { class: 'pane details' }, h('div', { class: 'person' }, callerFace(d.contact), h('b', { dir: 'auto' }, d.contact.name || d.contact.phone)), h('div', { class: 'muted' }, d.contact.company),
-      d.number.provider==='linked' ? h('p',{class:'muted'},'الردود بتوصل تلقائيًا. لازم تستنى رسالة من العميل قبل أي متابعة.') : d.campaign.type==='inbound' && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله سجل موافقته الأول من صفحة العملاء.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
-      h('dl', {}, [[caption('الرقم'), d.contact.phone], [caption('المسمى'), d.contact.title], [caption('الحملة'), d.campaign.name], [caption('من رقم'), d.number.label], [caption('مصدر الموافقة'), d.contact.consent_source], [caption('تاريخ الموافقة'), d.contact.consent_date], [caption('ملاحظات'), d.contact.notes]]
+      d.number.provider==='linked' ? h('p',{class:'muted'},'الردود بتوصل تلقائيًا. لازم تستنى رسالة من العميل قبل أي متابعة.') : d.campaign.type==='inbound' && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله ضيفه لحملة.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه.'),
+      h('dl', {}, [[caption('الرقم'), d.contact.phone], [caption('المسمى'), d.contact.title], [caption('الحملة'), d.campaign.name], [caption('من رقم'), d.number.label], [caption('ملاحظات'), d.contact.notes]]
         .filter(x => x[1]).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('div', { style: 'margin-top:14px' }, btn(caption('احجز اجتماع'), () => bookMeeting(current.id, d.contact), 'go sm', null, 'meeting')),
       h('div', { class: 'row', style: 'margin-top:14px' }, outcome(caption('تحقق الهدف'), 'won'), outcome(caption('مش مهتم'), 'lost'), outcome(caption('بلوك أو بلاغ'), 'blocked'))))];
 };
 
 const DAYS = [caption('الأحد'), caption('الاتنين'), caption('التلات'), caption('الأربع'), caption('الخميس'), caption('الجمعة'), caption('السبت')];
-const OUTBOUND = { cities: '', titles: '', sources: '', consent_max_days: 180, days: [0, 1, 2, 3, 4], from_hour: 10, to_hour: 18, daily_limit: 10, max_first_chars: 450, no_links_first: true };
+const OUTBOUND = { cities: '', titles: '', days: [0, 1, 2, 3, 4], from_hour: 10, to_hour: 18, daily_limit: 10, max_first_chars: 450, no_links_first: true };
 const rulesOf = c => ({ ...OUTBOUND, ...JSON.parse(c.conditions || '{}') });
 
 // Form for the outbound conditions. read() returns what the server expects.
@@ -171,15 +177,15 @@ function conditionsForm(c) {
   const v = rulesOf(c), days = new Set(v.days);
   const text = (k, hint) => input(v[k], { placeholder: hint });
   const num = (k, min, max) => input(v[k], { type: 'number', min, max });
-  const el = { cities: text('cities', caption('مثال: القاهرة، الجيزة')), titles: text('titles', caption('مثال: مدير، مؤسس')), sources: text('sources', caption('مثال: فورم، إعلان')),
-    consent_max_days: num('consent_max_days', 1, 365), from_hour: num('from_hour', 10, 20), to_hour: num('to_hour', 11, 21), daily_limit: num('daily_limit', 1, 50),
+  const el = { cities: text('cities', caption('مثال: القاهرة، الجيزة')), titles: text('titles', caption('مثال: مدير، مؤسس')),
+    from_hour: num('from_hour', 10, 20), to_hour: num('to_hour', 11, 21), daily_limit: num('daily_limit', 1, 50),
     max_first_chars: num('max_first_chars', 100, 700), no_links_first: select([['yes', caption('ممنوع')], ['no', caption('مسموح')]], v.no_links_first ? 'yes' : 'no') };
   const followups = select([['0', caption('من غير متابعة')], ['1', caption('متابعة واحدة')], ['2', caption('متابعتين')]], String(c.max_followups));
   const dayChips = h('div', { class: 'chips' }, DAYS.map((d, i) => h('button', { type: 'button', class: 'chip' + (days.has(i) ? ' on' : ''), onclick: e => { days.has(i) ? days.delete(i) : days.add(i); e.currentTarget.classList.toggle('on'); } }, d)));
   const read = () => ({ ...Object.fromEntries(Object.entries(el).map(([k, x]) => [k, x.value])), no_links_first: el.no_links_first.value === 'yes', days: [...days] });
   const node = h('div', { 'data-tour': 'conditions' },
     h('h2', {}, caption('مين يدخل الحملة')),
-    h('div', { class: 'grid' }, field(caption('المدن'), el.cities), field(caption('المسميات الوظيفية'), el.titles), field(caption('مصادر الموافقة'), el.sources), field(caption('أقصى عمر للموافقة بالأيام'), el.consent_max_days)),
+    h('div', { class: 'grid' }, field(caption('المدن'), el.cities), field(caption('المسميات الوظيفية'), el.titles)),
     h('h2', {}, caption('امتى وإزاي نبعت')),
     field(caption('أيام الإرسال'), dayChips),
     h('div', { class: 'grid' }, field(caption('من الساعة'), el.from_hour), field(caption('إلى الساعة'), el.to_hour), field(caption('محادثات جديدة في اليوم'), el.daily_limit), field(caption('المتابعات'), followups),
@@ -209,13 +215,24 @@ function removeCampaign(c) {
     h('p', {}, c.contacted || c.replied
       ? tr('الحملة هتختفي ومسوداتها هتتلغي، ومفيش رجوع. المحادثات اللي بدأت هتفضل في صفحة المحادثات.', 'The campaign disappears and its drafts are cancelled. This cannot be undone. Conversations that started stay in Conversations.')
       : tr('الحملة ومسوداتها هيتحذفوا نهائيًا، ومفيش رجوع.', 'The campaign and its drafts are deleted for good. This cannot be undone.')),
-    h('p', { class: 'muted' }, tr('سجلات العملاء وموافقاتهم مش هتتأثر.', 'Lead records and their consent are not affected.')),
+    h('p', { class: 'muted' }, tr('سجلات العملاء مش هتتأثر.', 'Lead records are not affected.')),
     btn(tr('احذف الحملة', 'Delete campaign'), async () => { await api(`campaigns/${c.id}`, 'DELETE'); close(); toast(tr('الحملة اتحذفت', 'Campaign deleted')); await render(); }, 'go', 'check', 'confirm-delete-campaign')));
 }
 
 async function draftBatch(id) {
-  const { results } = await api(`campaigns/${id}/draft`, 'POST', { limit: 5 });
+  // One request per message: a slow model would otherwise run past the host's time limit for a single request.
+  const results = [];
+  let failed = '';
+  for (let n = 1; n <= 5; n++) {
+    toast(tr(`بنكتب المسودة ${n} من 5...`, `Writing draft ${n} of 5...`));
+    try {
+      const [r] = (await api(`campaigns/${id}/draft`, 'POST', { limit: 1, tried: results.map(x => x.enrollmentId) })).results;
+      if (!r) break;
+      results.push(r);
+    } catch (e) { failed = e.message; break; }
+  }
   const ready = results.filter(r => r.messageId).length;
+  if (failed) { toast(ready ? tr(`${ready} مسودات جاهزة، ووقفنا عند اللي بعدها: ${failed}`, `${ready} drafts ready, then it stopped: ${failed}`) : failed); if (ready) await go('queue'); return; }
   toast(ready ? `${ready} مسودات جاهزة للموافقة` : [...new Set(results.flatMap(r => r.skipped || []))].join('، ') || caption('مفيش عملاء مستحقين دلوقتي'));
   if (ready) await go('queue');
 }
@@ -279,19 +296,22 @@ async function wizard(list, numbers) {
     const body = () => ({ name: name.value, type: type.value, goal: goal.value, audience: target.read(), number_ids: [...picked] });
     save = () => api(`campaigns/${c.id}`, 'PUT', body());
     return frame(card(caption('الأساسيات'), field(caption('اسم الحملة'), name), h('div', { class: 'fields' }, field(caption('الهدف'), goal), field(caption('نوع الحملة'), type)),
-      h('p', { class: 'muted' }, c?.contacted ? tr('الحملة بدأت تتواصل، فنوعها ثابت.', 'This campaign has started, so its type is fixed.') : 'النوعين محتاجين موافقة موثقة من العميل. الـ Outbound عليه شروط إضافية تحددها في الخطوة الجاية.'),
+      h('p', { class: 'muted' }, c?.contacted ? tr('الحملة بدأت تتواصل، فنوعها ثابت.', 'This campaign has started, so its type is fixed.') : 'الـ Outbound عليه شروط إضافية تحددها في الخطوة الجاية.'),
       target.node, h('div', { style: 'margin-top:14px' }, field('أرقام الإرسال (العملاء بيتوزعوا عليها، وكل عميل بيفضل على رقمه)', num)),
       nav(btn(c ? caption('حفظ والتالي') : caption('التالي'), async () => { if (c) return move(2); const made = await api('campaigns', 'POST', body()); await go('campaigns', { wizard: 2, campaign: made.id }); }, 'go', null, 'wizard-next'))));
   }
 
   if (step === 2) {
     const a = await api(`campaigns/${c.id}/audience`);
-    const seg = select([['', tr(`كل المؤهلين (${a.eligible})`, `All eligible (${a.eligible})`)], ...a.segments.map(s => [s.name, `${s.name} (${s.count})`])], a.segments.some(s => s.name === state.segment) ? state.segment : '');
+    // Everyone includes people who only wrote to the inbox, so it is never picked for the person.
+    const ALL = '*', has = name => a.segments.some(s => s.name === name);
+    const seg = select([['', tr('اختار المجموعة', 'Choose a group')], ...a.segments.map(s => [s.name, `${s.name} (${s.count})`]), [ALL, tr(`كل العملاء (${a.eligible})`, `All leads (${a.eligible})`)]], state.segment === ALL || has(state.segment) ? state.segment : has(c.name) ? c.name : '');
+    const group = () => { if (!seg.value) throw new Error(tr('اختار المجموعة الأول', 'Choose a group first')); return seg.value === ALL ? '' : seg.value; };
     seg.addEventListener('change', () => { state.segment = seg.value; });
     const form = c.type === 'outbound' ? conditionsForm(c) : null, count = h('p', { class: 'muted' });
     save = async () => { if (form) await api(`campaigns/${c.id}`, 'PUT', { conditions: form.read(), max_followups: form.followups.value }); };
-    const why = [[a.noConsent, tr('من غير موافقة موثقة', 'without recorded consent')], [a.weakConsent, tr('موافقتهم أقدم من 90 يوم أو من غير نص (مطلوب للرقم المربوط بالـ QR)', 'consent older than 90 days or without its text (needed for a QR number)')], [a.optedOut, tr('طلبوا الإيقاف', 'opted out')]].filter(x => x[0]);
-    const enroll = async () => { await save(); const r = await api(`campaigns/${c.id}/enroll`, 'POST', { segment: seg.value }); toast(`اتضم ${r.added}${r.excluded ? '، واستبعدت الشروط ' + r.excluded : ''}${r.otherNumber ? caption('، ومرتبطين برقم تاني ') + r.otherNumber : ''}`); return r; };
+    const why = [[a.optedOut, tr('طلبوا الإيقاف', 'opted out')]].filter(x => x[0]);
+    const enroll = async () => { const segment = group(); await save(); const r = await api(`campaigns/${c.id}/enroll`, 'POST', { segment }); toast(`اتضم ${r.added}${r.excluded ? '، واستبعدت الشروط ' + r.excluded : ''}${r.otherNumber ? caption('، ومرتبطين برقم تاني ') + r.otherNumber : ''}`); return r; };
     const remove = async body => { const r = await api(`campaigns/${c.id}/remove`, 'POST', body); toast(tr(`خرج ${r.removed} من الحملة${r.kept ? `، و${r.kept} اتواصلنا معاهم فعلًا` : ''}`, `${r.removed} removed${r.kept ? `, ${r.kept} already contacted` : ''}`)); await save(); await render(); };
     const importer = h('details', { class: 'item', open: !a.eligible || Boolean(state.leadOpen) }, h('summary', {}, tr('هات ليدز جديدة من CRM أو Google Sheets أو ملف', 'Get new leads from a CRM, Google Sheets or a file')),
       leadImport({ segment: c.name, done: async (r, segment) => { await save(); await go('campaigns', { wizard: 2, segment, leadOpen: false }); } }));
@@ -302,7 +322,7 @@ async function wizard(list, numbers) {
       importer, form && form.node,
       field(caption('الشريحة'), seg), count,
       h('div', { class: 'row' },
-        form && btn(caption('احسب المطابقين'), async () => { const r = await api(`campaigns/${c.id}/match`, 'POST', { segment: seg.value, conditions: form.read() }); count.textContent = `مطابق للشروط: ${r.eligible}، ومستبعد: ${r.excluded}`; }, '', 'users', 'match'),
+        form && btn(caption('احسب المطابقين'), async () => { const r = await api(`campaigns/${c.id}/match`, 'POST', { segment: group(), conditions: form.read() }); count.textContent = `مطابق للشروط: ${r.eligible}، ومستبعد: ${r.excluded}`; }, '', 'users', 'match'),
         a.eligible > 0 && btn(tr('ضم العملاء دول', 'Add these leads'), async () => { await enroll(); await render(); }, a.people.length ? '' : 'go', 'plus', 'enroll'))),
       card(tr(`المنضمين للحملة (${c.enrolled})`, `In this campaign (${c.enrolled})`),
         a.people.length ? [h('div', { class: 'wrap', style: 'max-height:320px;overflow:auto' }, a.people.slice(0, 100).map(p => h('div', { class: 'list-row' }, h('b', {}, p.name || h('span', { dir: 'ltr' }, p.phone)), h('span', { class: 'muted' }, p.company), tag(STATUS[p.status] || p.status),
@@ -310,7 +330,7 @@ async function wizard(list, numbers) {
           a.people.length > 100 && h('p', { class: 'muted' }, tr('ظاهر آخر 100.', 'Showing the latest 100.')),
           a.people.some(p => !p.started) && btn(tr('شيل كل اللي لسه ما اتبعتلهمش', 'Remove everyone not contacted yet'), () => remove({ all: true }), 'sm')]
           : h('p', { class: 'muted' }, tr('لسه محدش انضم.', 'No one has joined yet.')),
-        nav(btn(caption('حفظ والتالي'), async () => { if (!a.people.length && a.eligible) await enroll(); await move(3); }, 'go', null, 'wizard-next')))));
+        nav(btn(caption('حفظ والتالي'), async () => { if (!a.people.length && seg.value) await enroll(); await move(3); }, 'go', null, 'wizard-next')))));
   }
 
   if (step === 3) {
@@ -328,7 +348,7 @@ async function wizard(list, numbers) {
 
   const ids = JSON.parse(c.number_ids || '[]'), used = numbers.filter(x => (ids.length ? ids : [c.number_id]).includes(x.id));
   const r = rulesOf(c), outbound = c.type === 'outbound';
-  const review = outbound ? [[caption('الاستهداف'), [r.cities, r.titles, r.sources].filter(Boolean).join(' | ') || caption('كل المؤهلين'), 2], [caption('عمر الموافقة'), `${r.consent_max_days} يوم كحد أقصى`, 2],
+  const review = outbound ? [[caption('الاستهداف'), [r.cities, r.titles].filter(Boolean).join(' | ') || caption('كل المؤهلين'), 2],
     [caption('أيام الإرسال'), r.days.map(d => DAYS[d]).join('، '), 2], [caption('حد الحملة'), `${r.daily_limit} محادثة جديدة في اليوم`, 2], [caption('أول رسالة'), `${r.max_first_chars} حرف كحد أقصى${r.no_links_first ? caption('، من غير روابط') : ''}`, 2]] : [];
   const missing = [!c.enrolled && [tr('مفيش عملاء في الحملة', 'No leads in this campaign'), 2], !c.strategy.trim() && [tr('الاستراتيجية فاضية، والوكيل هيعتمد على المعرفة بس', 'No strategy yet, so the agent relies on Knowledge only'), 3],
     used.some(n => ['cloud', 'composio'].includes(n.provider)) && !c.template && [tr('الرقم الرسمي محتاج قالب معتمد لأول رسالة', 'The official number needs an approved template for the first message'), 3],
@@ -346,16 +366,16 @@ async function wizard(list, numbers) {
 
 pages.protection = async () => {
   const [numbers, campaigns, contacts] = [await api('numbers'), await api('campaigns'), await api('contacts')];
-  const ok = contacts.filter(x => x.consent_source && x.consent_date && !x.opted_out).length;
+  const ok = contacts.filter(x => !x.opted_out).length;
   const paused = campaigns.filter(c => c.pause_reason);
   return [head(caption('الحماية'), 'القواعد دي مكتوبة في الكود، والوكيل ما يقدرش يتخطاها'),
     h('div', { class: 'grid', 'data-tour': 'health' }, numbers.map(n => card(n.label,
       h('div', { class: 'row' }, tag(n.paused ? caption('موقوف') : caption('شغال'), n.paused ? 'warn' : 'ok'), h('span', { class: 'muted', dir: 'ltr' }, n.phone), n.quality && tag(caption('جودة ') + n.quality, n.quality === 'GREEN' ? 'ok' : 'warn')),
       h('p', {}, `محادثات النهارده ${n.sent_today} من ${n.daily_cap}`), h('div', { class: 'meter' }, h('i', { style: `width:${Math.min(100, (n.sent_today / n.daily_cap) * 100)}%` })),
       h('div', { style: 'margin-top:12px' }, btn(n.paused ? caption('تشغيل الرقم') : caption('إيقاف طوارئ'), async () => { await api(`numbers/${n.id}/pause`, 'POST', { paused: !n.paused }); await render(); }, 'sm')))),
-      card(caption('سجل الموافقات'), h('p', {}, `${ok} من ${contacts.length} مؤهلين للتواصل`), h('div', { class: 'meter' }, h('i', { style: `width:${contacts.length ? (ok / contacts.length) * 100 : 0}%` })))),
+      card(caption('العملاء'), h('p', {}, `${ok} من ${contacts.length} مؤهلين للتواصل`), h('div', { class: 'meter' }, h('i', { style: `width:${contacts.length ? (ok / contacts.length) * 100 : 0}%` })))),
     h('div', { class: 'two' },
-      card(caption('القواعد المفعلة'), [[caption('موافقة موثقة'), caption('مصدر وتاريخ لكل عميل')], [caption('طلب الإيقاف'), caption('يقفل العميل نهائيًا')], [caption('الحد اليومي'), '5 بدايات للواتساب العادي المربوط، وحتى 50 لباقي الأرقام'], [caption('المتابعات'), 'اتنين بالكتير، وبينهم 3 أيام'], [caption('ساعات التواصل'), caption('من 10 صباحًا إلى 9 مساءً')], [caption('المحتوى'), 'نشاط ممنوع أو طلب بيانات حساسة يترفض'], [caption('الأرقام'), 'العميل ما يتنقلش من رقم لرقم'], [caption('القوالب'), 'خارج نافذة 24 ساعة قالب معتمد بس'], [caption('جودة الرقم'), 'لو بقت حمرا أو Meta حظرت مؤقتًا، الرقم يقف'], [caption('الإيقاف التلقائي'), 'عند البلوك أو كثرة طلبات الإيقاف أو قلة الرد']]
+      card(caption('القواعد المفعلة'), [[tr('مراجعة كل رسالة', 'Review every message'), tr('مفيش أول رسالة بتتبعت من غير موافقتك', 'No opening message is sent without your approval')], [caption('طلب الإيقاف'), caption('يقفل العميل نهائيًا')], [caption('الحد اليومي'), '5 بدايات للواتساب العادي المربوط، وحتى 50 لباقي الأرقام'], [caption('المتابعات'), 'اتنين بالكتير، وبينهم 3 أيام'], [caption('ساعات التواصل'), caption('من 10 صباحًا إلى 9 مساءً')], [caption('المحتوى'), 'نشاط ممنوع أو طلب بيانات حساسة يترفض'], [caption('الأرقام'), 'العميل ما يتنقلش من رقم لرقم'], [caption('القوالب'), 'خارج نافذة 24 ساعة قالب معتمد بس'], [caption('جودة الرقم'), 'لو بقت حمرا أو Meta حظرت مؤقتًا، الرقم يقف'], [caption('الإيقاف التلقائي'), 'عند البلوك أو كثرة طلبات الإيقاف أو قلة الرد']]
         .map(([k, v]) => h('div', { class: 'list-row' }, tag(caption('مفعل'), 'ok'), h('b', {}, k), h('span', { class: 'muted' }, v)))),
       card(caption('تنبيهات'), paused.length ? paused.map(c => h('div', { class: 'list-row' }, tag(c.name, 'warn'), c.pause_reason)) : empty(caption('مفيش حملات موقوفة')),
         h('p', { class: 'muted' }, 'الأداة بتقلل خطر الحظر، ومفيش حد يقدر يضمن منعه نهائيًا. الحدود دي اختيارات محافظة مش أرقام معلنة من WhatsApp.')))];

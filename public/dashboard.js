@@ -70,8 +70,6 @@ function decisions({ stats, campaigns, numbers, conversations, contacts }) {
   campaigns.filter(c => c.contacted >= 10 && c.replied / c.contacted < 0.15).forEach(c => add(`الرد ضعيف في «${c.name}»`, `${pct(c.replied, c.contacted)}% بس ردوا. غير الشريحة أو أول رسالة`, caption('عدل الحملة'), 'campaigns', { wizard: 3, campaign: c.id }, true));
   const good = campaigns.filter(c => c.contacted >= 2 && c.won).sort((a, b) => b.won / b.contacted - a.won / a.contacted)[0];
   if (good) add(`«${good.name}» أحسن حملة`, `${pct(good.won, good.contacted)}% حققوا الهدف. ضم ليها شريحة شبهها`, caption('ضم عملاء'), 'campaigns', { wizard: 2, campaign: good.id });
-  const noConsent = contacts.filter(c => !c.opted_out && !(c.consent_source && c.consent_date)).length;
-  if (noConsent) add(`${noConsent} ليد من غير موافقة`, 'مش هيدخلوا أي حملة لحد ما توثق موافقتهم', caption('شوفهم'), 'contacts', { kind: 'none' });
   return out.slice(0, 6);
 }
 

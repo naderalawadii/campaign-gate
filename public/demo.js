@@ -16,14 +16,13 @@ const clone = x => JSON.parse(JSON.stringify(x));
 const ago = days => new Date(Date.now() - days * 864e5).toISOString();
 
 function resetDemo() {
-  const contact = (id, name, company, title, segment, consent_source = 'فورم الموقع') => ({ id, name, company, title, segment, phone: `20100000000${id}`, notes: '',
-    consent_source, consent_date: consent_source ? '2026-12-01' : '', opted_out: false, city: 'القاهرة' });
+  const contact = (id, name, company, title, segment) => ({ id, name, company, title, segment, phone: `20100000000${id}`, notes: '', opted_out: false, city: 'القاهرة' });
   db = {
     settings: { company: 'شركة تجريبية لحلول التدريب', offer: 'برنامج تدريب لفرق المبيعات', audience: 'مديري المبيعات', market: 'مصر', language: 'العربية (مصري)', tone: 'مهني وودود', knowledge: '', instructions: '',
-      booking_link: '', opt_out_line: 'لو مش حابب تستقبل رسايل مني ابعت "إيقاف".', provider: 'anthropic', model: '', llm_base_url: '', llm_key_saved: false, webhook_url: '', country_code: '20', timezone: 'Africa/Cairo' },
+      booking_link: '', provider: 'anthropic', model: '', llm_base_url: '', llm_key_saved: false, webhook_url: '', country_code: '20', timezone: 'Africa/Cairo' },
     numbers: [{ id: 1, label: 'رقم المبيعات', phone: '201000000000', daily_cap: 20, paused: false, provider: 'cloud', quality: 'GREEN' },
       { id: 2, label: 'رقم خدمة العملاء', phone: '201000000009', daily_cap: 15, paused: false, provider: 'cloud', quality: 'GREEN' }],
-    contacts: [contact(1, 'أحمد سامي', 'شركة النور', 'مدير المبيعات', 'عملاء'), contact(2, 'منى علي', 'شركة الأفق', 'مديرة التطوير', 'فورم'), contact(3, 'كريم حسن', 'شركة المدار', 'مؤسس', 'فورم'), contact(4, 'سارة فؤاد', 'شركة البيان', 'مديرة تسويق', 'فورم', '')],
+    contacts: [contact(1, 'أحمد سامي', 'شركة النور', 'مدير المبيعات', 'عملاء'), contact(2, 'منى علي', 'شركة الأفق', 'مديرة التطوير', 'فورم'), contact(3, 'كريم حسن', 'شركة المدار', 'مؤسس', 'فورم'), contact(4, 'سارة فؤاد', 'شركة البيان', 'مديرة تسويق', 'فورم')],
     campaigns: [{ id: 1, name: 'متابعة عملاء الفورم', goal: 'حجز اجتماع', number_id: 1, status: 'active', type: 'warm', number_ids: '[1,2]', template: JSON.stringify({ ...DEMO_TEMPLATES[0], params: ['first_name'] }), followup_template: JSON.stringify({ ...DEMO_TEMPLATES[1], params: ['first_name'] }), conditions: '{}', strategy: 'سؤال واحد عن التحدي، وبعدين عرض اجتماع قصير.', instructions: '', audience: '', max_followups: 2, pause_reason: '' }],
     enrollments: [{ id: 1, campaign_id: 1, contact_id: 1, status: 'won' }, { id: 2, campaign_id: 1, contact_id: 2, status: 'replied' }, { id: 3, campaign_id: 1, contact_id: 3, status: 'drafted' }],
     messages: [], events: [], next: 100
@@ -70,7 +69,7 @@ async function demoApi(path, method, body) {
     if (pending(enrollment.id)) return { skipped: ['فيه مسودة مستنية'] };
     const answering = history.at(-1)?.direction === 'in';
     const text = answering ? 'سؤال مهم. عشان أديك إجابة دقيقة: الفريق كام شخص، وإيه أكتر مرحلة بتقف عندها الفرص؟'
-      : `صباح الخير يا ${c.name.split(' ')[0]}، سجلت اهتمامك في ${c.consent_source}. إيه أكبر تحدي عند فريق ${c.company} دلوقتي؟${history.length ? '' : '\n\n' + db.settings.opt_out_line}`;
+      : `صباح الخير يا ${c.name.split(' ')[0]}، معاك فريق ${db.settings.company}. إيه أكبر تحدي عند فريق ${c.company} دلوقتي؟`;
     // Same rule as the server: outside a customer service window only an approved template can go out.
     const template = !answering && JSON.parse((history.length ? camp.followup_template : camp.template) || 'null');
     if (!answering && by('numbers', enrollment.number_id).provider === 'cloud' && !template) return { skipped: ['اختار قالب معتمد للحملة'] };
@@ -117,18 +116,16 @@ async function demoApi(path, method, body) {
     if (action === 'sheets') return body.link ? { tabs: ['Leads', 'Archive'] } : { files: [{ id: 'demo-sheet', name: 'ليدز يناير (تجريبي)' }] };
     if (action === 'preview') return { total: 3, more: false, phones: 3, columns, sample: table, values: { Status: ['New', 'Qualified'] }, mapping: { phone: 'Mobile', name: 'Full name', company: 'Company', title: 'Job title', city: 'City' } };
     if (action === 'forget') { db.leadSources = db.leadSources.filter(x => x.id !== body.id); return {}; }
-    if (body.consent && !(body.consent.confirmed && body.consent.source && body.consent.date && body.consent.text)) throw new Error('اكتب وافقوا منين وإمتى ونص الموافقة، وأكد');
     const wanted = action === 'refresh' ? table : table.filter(r => !body.filter?.column || r[body.filter.column] === body.filter.value);
-    wanted.forEach(r => { if (!db.contacts.some(c => c.phone === r.Mobile)) db.contacts.push({ id: db.next++, name: r['Full name'], phone: r.Mobile, company: r.Company, title: r['Job title'], city: r.City, segment: body.segment || '', source_type: '', source_channel: 'HubSpot', stage: 'جديد', notes: '', opted_out: false, consent_source: body.consent?.source || '', consent_date: body.consent?.date || '', consent_text: body.consent?.text || '' }); });
+    wanted.forEach(r => { if (!db.contacts.some(c => c.phone === r.Mobile)) db.contacts.push({ id: db.next++, name: r['Full name'], phone: r.Mobile, company: r.Company, title: r['Job title'], city: r.City, segment: body.segment || '', source_type: '', source_channel: 'HubSpot', stage: 'جديد', notes: '', opted_out: false }); });
     if (action === 'import' && body.source !== 'csv') db.leadSources = [{ id: body.source, source: body.source, title: body.title, segment: body.segment, filter: body.filter }];
-    const ok = db.contacts.filter(c => wanted.some(r => r.Mobile === c.phone) && c.consent_source).length;
-    return { imported: wanted.length, eligible: ok, noConsent: wanted.length - ok, optedOut: 0, invalid: [], more: false };
+    return { imported: wanted.length, eligible: wanted.length, optedOut: 0, invalid: [], more: false };
   }
   if (root === 'sync') {
     if (rawId === 'hubspot' && action === 'push') return { pushed: 2, failed: 0 };
     const i = db.next++;
-    db.contacts.push({ id: i, name: rawId === 'sheets' ? 'ليد من الشيت' : 'ليد من HubSpot', company: 'شركة تجريبية', phone: `201000001${i}`, source_type: '', source_channel: rawId === 'sheets' ? 'Google Sheets' : 'HubSpot', consent_source: '', consent_date: '', opted_out: false, stage: 'جديد' });
-    return { imported: 1, eligible: 0, noConsent: 1, invalid: [] };
+    db.contacts.push({ id: i, name: rawId === 'sheets' ? 'ليد من الشيت' : 'ليد من HubSpot', company: 'شركة تجريبية', phone: `201000001${i}`, source_type: '', source_channel: rawId === 'sheets' ? 'Google Sheets' : 'HubSpot', opted_out: false, stage: 'جديد' });
+    return { imported: 1, eligible: 1, invalid: [] };
   }
   if (root === 'team') {
     if (rawId) { Object.assign(by('team', id), body); return {}; }
@@ -163,21 +160,21 @@ async function demoApi(path, method, body) {
       if (phone.length < 10) throw new Error('رقم غلط');
       const old = db.contacts.find(c => c.phone === phone);
       old ? Object.assign(old, body, { phone }) : db.contacts.push({ id: db.next++, opted_out: false, ...body, phone });
-      return { ok: true, eligible: Boolean(body.consent_source && body.consent_date) };
+      return { ok: true };
     }
     if (post) {
       const extra = [['هاني مراد', 'شركة الساحل', 'فورم'], ['دينا شوقي', 'شركة الوادي', 'فورم'], ['طارق نبيل', 'شركة القمة', '']].filter(([n]) => !db.contacts.some(c => c.name === n));
-      extra.forEach(([name, company, src]) => { const i = db.next++; db.contacts.push({ id: i, source_type: 'إعلانات', source_channel: 'Meta Ads', stage: 'جديد', name, company, title: 'مدير', segment: 'جديد', phone: `201000000${i}`, consent_source: src && 'إعلان', consent_date: src && '2026-12-20', opted_out: false, notes: '' }); });
+      extra.forEach(([name, company]) => { const i = db.next++; db.contacts.push({ id: i, source_type: 'إعلانات', source_channel: 'Meta Ads', stage: 'جديد', name, company, title: 'مدير', segment: 'جديد', phone: `201000000${i}`, opted_out: false, notes: '' }); });
       log('import');
-      return { imported: extra.length, eligible: extra.filter(x => x[2]).length, noConsent: extra.filter(x => !x[2]).length, invalid: [] };
+      return { imported: extra.length, eligible: extra.length, invalid: [] };
     }
     return clone(db.contacts);
   }
   if (root === 'campaigns') {
     if (action === 'audience') {
-      const fit = db.contacts.filter(x => !x.opted_out && x.consent_source), groups = {};
+      const fit = db.contacts.filter(x => !x.opted_out), groups = {};
       fit.forEach(x => { if (x.segment) groups[x.segment] = (groups[x.segment] || 0) + 1; });
-      return clone({ total: db.contacts.length, eligible: fit.length, optedOut: db.contacts.filter(x => x.opted_out).length, noConsent: db.contacts.filter(x => !x.opted_out && !x.consent_source).length, weakConsent: 0, segments: Object.entries(groups).map(([name, count]) => ({ name, count })),
+      return clone({ total: db.contacts.length, eligible: fit.length, optedOut: db.contacts.filter(x => x.opted_out).length, segments: Object.entries(groups).map(([name, count]) => ({ name, count })),
         people: db.enrollments.filter(e => e.campaign_id === id).reverse().map(e => { const k = by('contacts', e.contact_id); return { id: e.id, name: k.name, phone: k.phone, company: k.company, status: e.status, started: msgs(e.id).length > 0 }; }) });
     }
     if (method === 'GET') return clone(db.campaigns.filter(c => c.status !== 'deleted').map(c => { const e = db.enrollments.filter(x => x.campaign_id === c.id), has = (x, d) => msgs(x.id).some(m => m.direction === d);
@@ -194,10 +191,10 @@ async function demoApi(path, method, body) {
     if (method === 'PUT' && body.number_ids) { if (!body.name?.trim()) throw new Error('اسم الحملة مطلوب'); body = { ...body, number_id: body.number_ids[0], number_ids: JSON.stringify(body.number_ids) }; }
     if (method === 'PUT') Object.assign(c, body, body.conditions ? { conditions: JSON.stringify(body.conditions) } : {}, body.max_followups !== undefined ? { max_followups: Number(body.max_followups) } : {});
     const audience = () => {
-      const people = db.contacts.filter(x => !x.opted_out && x.consent_source && (!body.segment || x.segment === body.segment));
+      const people = db.contacts.filter(x => !x.opted_out && (!body.segment || x.segment === body.segment));
       const v = c.type === 'outbound' ? { ...OUTBOUND, ...JSON.parse(c.conditions || '{}'), ...body.conditions } : null;
       const listed = (value, list) => !String(list || '').trim() || String(list).split(/[,،]/).some(i => i.trim() && String(value).includes(i.trim()));
-      const fit = v ? people.filter(x => listed(x.city, v.cities) && listed(x.title, v.titles) && listed(x.consent_source, v.sources) && (Date.now() - Date.parse(x.consent_date)) / 864e5 <= v.consent_max_days) : people;
+      const fit = v ? people.filter(x => listed(x.city, v.cities) && listed(x.title, v.titles)) : people;
       return { fit, excluded: people.length - fit.length };
     };
     if (action === 'templates') { c.template = body.template ? JSON.stringify(body.template) : ''; c.followup_template = body.followup_template ? JSON.stringify(body.followup_template) : ''; return {}; }
@@ -213,14 +210,14 @@ async function demoApi(path, method, body) {
       add.forEach((x, i) => db.enrollments.push({ id: db.next++, campaign_id: id, contact_id: x.id, status: 'pending', number_id: pool[i % pool.length] }));
       return { added: add.length, excluded };
     }
-    if (action === 'draft') return { results: db.enrollments.filter(e => e.campaign_id === id && e.status === 'pending').slice(0, 5).map(draft) };
+    if (action === 'draft') return { results: db.enrollments.filter(e => e.campaign_id === id && e.status === 'pending' && !(body.tried || []).includes(e.id)).slice(0, body.limit || 5).map(e => ({ enrollmentId: e.id, ...draft(e) })) };
     return clone(c);
   }
   if (root === 'queue') return db.messages.filter(m => m.status === 'draft' || m.status === 'approved').map(m => { const e = by('enrollments', m.enrollment_id), c = by('contacts', e.contact_id), k = by('campaigns', e.campaign_id);
     return { id: m.id, body: m.body, kind: m.kind, status: m.status, provider: by('numbers', e.number_id).provider, enrollment_id: e.id, name: c.name, company: c.company, phone: c.phone, campaign: k.name, number_label: by('numbers', e.number_id).label }; });
   if (root === 'messages') {
     const m = by('messages', id);
-    if (action === 'approve') { if (!body.body?.trim()) throw new Error('الرسالة فاضية'); if (m.kind !== 'template' && !msgs(m.enrollment_id).length && !body.body.includes(db.settings.opt_out_line)) throw new Error('أول رسالة لازم يكون فيها سطر الإيقاف');
+    if (action === 'approve') { if (!body.body?.trim()) throw new Error('الرسالة فاضية');
       const camp = by('campaigns', by('enrollments', m.enrollment_id).campaign_id);
       if (camp.type === 'outbound' && !msgs(m.enrollment_id).length) {
         const v = { ...OUTBOUND, ...JSON.parse(camp.conditions || '{}') };

@@ -1,5 +1,5 @@
 // Leads from a connected CRM, Google Sheets, Airtable or any CSV: read, preview, match columns, then import.
-// Reading never sends anything. Leads without recorded consent are stored but cannot be messaged.
+// Reading never sends anything.
 import { normalizePhone, parseCsv } from './csv.js';
 
 const MAX = 2000;
@@ -183,13 +183,13 @@ export function leadRoutes({ db, sync, composio, settings, importRows, fail, now
   const idOf = o => [o.source, o.object, o.link, o.tab, o.filter?.column, o.filter?.value].map(x => x || '').join('|');
   const clip = (v, n = 300) => String(v ?? '').slice(0, n);
 
-  async function bring(o, consent) {
+  async function bring(o) {
     const { rows, columns, more } = await read(o);
     const mapping = Object.fromEntries(Object.entries(o.mapping || {}).filter(([f, c]) => FIELDS.includes(f) && columns.includes(c)));
     if (!mapping.phone) fail('حدد عمود رقم الموبايل');
     const people = shape(rows, { mapping, columns, filter: o.filter, segment: clip(o.segment, 80).trim() }, (await settings()).country_code);
     if (!people.length) fail('مفيش صفوف مطابقة للاختيار ده');
-    const report = await importRows(people, o.source === 'csv' ? '' : SOURCES[o.source].label, { consent, externalIds: o.source === 'hubspot' });
+    const report = await importRows(people, o.source === 'csv' ? '' : SOURCES[o.source].label, { externalIds: o.source === 'hubspot' });
     return { ...report, more };
   }
 
@@ -214,18 +214,8 @@ export function leadRoutes({ db, sync, composio, settings, importRows, fail, now
       return { total: rows.length, more, columns, mapping, values, sample: rows.slice(0, 5).map(r => Object.fromEntries(columns.map(c => [c, clip(r[c], 120)]))),
         phones: shape(rows, { mapping, columns }, cc).filter(r => normalizePhone(r.phone, cc)).length };
     }],
-    ['POST', /^\/api\/sync\/leads\/import$/, async (_, b, user) => {
-      let consent = null;
-      if (b.consent) {
-        // One declaration for a whole list. It is stored on each lead as its evidence.
-        const c = { source: clip(b.consent.source).trim(), date: cleanDate(b.consent.date), text: clip(b.consent.text, 1000).trim() };
-        if (b.consent.confirmed !== true) fail('أكد إن العملاء دول وافقوا فعلًا');
-        if (!c.source || !c.date || !c.text) fail('اكتب وافقوا منين وإمتى ونص الموافقة');
-        if (Date.parse(c.date) > +now()) fail('تاريخ الموافقة لسه ماجاش');
-        consent = c;
-      }
-      const report = await bring(b, consent);
-      if (consent) await db.log('bulk_consent', { uid: user.id || 0, source: b.source, count: report.declared, date: consent.date });
+    ['POST', /^\/api\/sync\/leads\/import$/, async (_, b) => {
+      const report = await bring(b);
       if (b.source !== 'csv') {
         const entry = { source: b.source, object: clip(b.object), link: clip(b.link), tab: clip(b.tab), title: clip(b.title, 120), segment: clip(b.segment, 80).trim(), mapping: b.mapping,
           filter: b.filter?.column ? { column: clip(b.filter.column), value: clip(b.filter.value) } : {}, at: now().toISOString() };
@@ -234,10 +224,10 @@ export function leadRoutes({ db, sync, composio, settings, importRows, fail, now
       }
       return report;
     }],
-    // Brings what is new or changed from a saved source. Consent is never assumed for the new people.
+    // Brings what is new or changed from a saved source.
     ['POST', /^\/api\/sync\/leads\/refresh$/, async (_, b) => {
       const list = await saved(), entry = list.find(x => x.id === b.id) || fail('المصدر مش محفوظ', 404);
-      const report = await bring(entry, null);
+      const report = await bring(entry);
       entry.at = now().toISOString(); await store(list);
       return report;
     }],

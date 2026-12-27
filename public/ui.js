@@ -52,7 +52,9 @@ async function api(path, method = 'GET', body) {
     try { return await demoApi(path, method, body || {}); } catch (e) { toast(e.message); throw e; }
   }
   const res = await fetch(workspacePrefix()+'/api/' + path, { method, headers: { authorization: 'Bearer ' + state.token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  const data = await res.json();
+  // A host that times out or restarts answers with its own page instead of JSON.
+  const data = await res.json().catch(() => null);
+  if (!data) { const text = tr('السيرفر اتأخر أو وقف قبل ما يرد. حدّث الصفحة وشوف اللي اتحفظ قبل ما تجرب تاني.', 'The server took too long or stopped before replying. Refresh and check what was saved before trying again.'); toast(text); throw new Error(text); }
   if (res.status === 401 || (res.status===404 && data.error==='Unknown workspace')) { state.token = ''; stored.set(''); login(); }
   if (!res.ok) { toast(caption(data.error)); throw new Error(caption(data.error)); }
   return data;

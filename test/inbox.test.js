@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js';
 
 const token = 'test-token-123456';
 
-test('a new number gets a conversation, may be answered for 24 hours after approval, and never counts as consent', async t => {
+test('a new number gets a conversation, may be answered for 24 hours after approval, and then waits for them or a campaign', async t => {
   const sent = [];
   let clock = new Date('2026-12-27T01:50:00Z'); // 03:50 in Cairo: an answer is not held by sending hours
   let modelDown = false;
@@ -40,7 +40,7 @@ test('a new number gets a conversation, may be answered for 24 hours after appro
   assert.strictEqual((await call('numbers/1/label', 'POST', { label: 'رقم المبيعات' })).status, 200);
   assert.strictEqual((await call('conversations')).data[0].number_label, 'رقم المبيعات');
   const contact = (await call('contacts')).data[0];
-  assert.deepStrictEqual([contact.consent_source, contact.consent_date, contact.source_type], ['', '', 'Inbound']);
+  assert.deepStrictEqual(contact.source_type, 'Inbound');
 
   // Nothing leaves before a person approves.
   assert.strictEqual(sent.length, 0);
@@ -48,7 +48,7 @@ test('a new number gets a conversation, may be answered for 24 hours after appro
   assert.strictEqual((await call(`messages/${draft.id}/approve`, 'POST', {})).data.sent, true);
   assert.strictEqual(sent[0].to, '201022222222');
 
-  // Once answered, a second unprompted message is outreach and needs real consent.
+  // Once answered, a second unprompted message is refused: it takes a new message or a campaign.
   assert.strictEqual((await call(`conversations/${conv.id}/compose`, 'POST', { text: 'متابعة' })).status, 422);
 
   // A second message stays in the same conversation; the owner can write the answer.
@@ -66,10 +66,8 @@ test('a new number gets a conversation, may be answered for 24 hours after appro
   assert.strictEqual((await call(`messages/${mine.id}/approve`, 'POST', {})).status, 422);
   assert.strictEqual(sent.length, 1);
 
-  // Being in the inbox neither enrols them in a campaign nor blocks a consented enrolment.
+  // Being in the inbox does not block joining a campaign.
   const campaign = (await call('campaigns', 'POST', { name: 'x', goal: 'حجز', number_id: 1 })).data;
-  assert.strictEqual((await call(`campaigns/${campaign.id}/enroll`, 'POST', {})).data.added, 0);
-  await call('contacts', 'POST', { phone: '201022222222', consent_source: 'طلبت على واتساب', consent_date: '2026-12-27' });
   assert.strictEqual((await call(`campaigns/${campaign.id}/enroll`, 'POST', {})).data.added, 1);
 
   // Voice notes, a model error and an opt-out still leave a conversation behind.
