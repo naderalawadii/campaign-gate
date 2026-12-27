@@ -45,8 +45,10 @@ export function linkedRoutes({ db, now, fail, key }) {
       const uid = sender(user);
       if (b.action === 'disconnect') {
         const nextState = await workerAlive() ? 'closing' : 'off';
-        const current = await db.one("update linked_slots set state=$3,qr='',seen_at=null where uid=$1 and slot=$2 and state<>'off' returning phone", [uid,slot,nextState]);
+        const current = await db.one("update linked_slots set state=$3,qr='',seen_at=null where uid=$1 and slot=$2 and state<>'off' returning phone,generation", [uid,slot,nextState]);
         await db.query("update numbers set auto_reply=false,paused=true where provider='linked' and managed_by=$1 and phone=$2", [uid,current?.phone || '']);
+        // With no worker to do it, remove the stored copy here.
+        if (nextState === 'off' && current) await db.query('delete from linked_sessions where generation=$1', [current.generation]);
         return { ok: true };
       }
       if (!validKey(key)) fail('خدمة الربط مش مفعلة على السيرفر', 503);

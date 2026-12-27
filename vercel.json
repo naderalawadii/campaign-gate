@@ -1,4 +1,14 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
-  "functions": { "api/index.js": { "includeFiles": "public/**", "maxDuration": 60 } }
+  "functions": { "api/index.js": { "includeFiles": "public/**", "maxDuration": 60 } },
+  "daemons": {
+    "qr": {
+      "root": ".",
+      "entrypoint": "worker/Dockerfile",
+      "instances": { "iad1": 0 },
+      "resources": { "requests": { "memory": "2Gi" } },
+      "terminationGracePeriodSeconds": 90
+    }
+  }
 }

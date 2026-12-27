@@ -85,6 +85,7 @@ const extensions = `
 create table if not exists cg_vault(id int primary key, proof text not null);
 alter table users add column if not exists permissions text not null default '[]';
 alter table linked_slots add column if not exists slot smallint not null default 1;
+create table if not exists linked_sessions(generation text primary key, data text not null, saved_at timestamptz not null);
 create unique index if not exists cg_ready on linked_slots(phone) where state='ready';
 `;
 export async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.DATA_DIR || './data',
@@ -154,7 +155,8 @@ export async function openDb({ url = process.env.DATABASE_URL, dataDir = process
         throw Error('Existing database. Use upgrade instructions.');
       await init(tx,'main');
       await ddl(tx,`create table if not exists cg_workspaces(slug text primary key);
-        insert into cg_workspaces values('main') on conflict do nothing`);
+        insert into cg_workspaces values('main') on conflict do nothing;
+        create table if not exists cg_worker_lease(id int primary key check(id=1), owner text not null, until timestamptz not null)`);
       for (const {slug} of await q(listSql)) if (slug!=='main') await init(tx,slug);
     });
   } catch(e) { await close(); throw e; }
