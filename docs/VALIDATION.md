@@ -27,3 +27,6 @@
 ## Approval boundary
 
 Keep both PRs as drafts. Do not merge, publish release artifacts, upgrade production databases or authorize real numbers based on these checks alone.
+
+## Release gate update (2026-12-27)
+The production configuration now requires a persistent DATA_KEY; the Preview DATABASE_URL is restricted to a separate Neon child branch. A production database snapshot exists before migration. The child branch completed 74 structural migration statements without losing table counts (1 lead, 2 campaigns, 6 messages, 3 numbers). This structural test does **not** validate the runtime's secret re-encryption or live provider delivery. A `GET /api/health` endpoint now checks application initialization and a real database query without exposing private data.
