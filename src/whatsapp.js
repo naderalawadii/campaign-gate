@@ -49,7 +49,11 @@ export function createWhatsApp(fetchFn = fetch) {
       const list = await get(`${BASE}/${version}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,is_on_biz_app`, { headers: auth });
       const phone = list.data?.find(n => n.is_on_biz_app) || list.data?.[0];
       if (!phone) throw new Error('مفيش رقم على الحساب ده');
-      return { access_token, phone_number_id: phone.id, phone: String(phone.display_phone_number || '').replace(/\D/g, ''), name: phone.verified_name || '' };
+      return { access_token, phone_number_id: phone.id, phone: String(phone.display_phone_number || '').replace(/\D/g, ''), name: phone.verified_name || '', on_biz_app: Boolean(phone.is_on_biz_app) };
+    },
+    // A WhatsApp Business app number: asks Meta to send its contacts or past chats to our webhook. Once each, within 24 hours of signup.
+    async syncApp(number, version, type) {
+      await call(`${BASE}/${version}/${number.phone_number_id}/smb_app_data`, number, { messaging_product: 'whatsapp', sync_type: type });
     },
     // Without this Meta keeps the account's incoming messages from reaching the app's webhook.
     async subscribe(number, version) {

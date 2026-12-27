@@ -166,6 +166,7 @@ function addNumber() {
 function qrSignup(label, cap, close) {
   const appId = input('', { dir: 'ltr' }), configId = input('', { dir: 'ltr' }), secret = input('', { type: 'password' });
   const status = h('p', { class: 'muted' });
+  const old = select([['new', 'الجديد بس'], ['all', 'الجديد والقديم (لحد 6 شهور، من غير الجروبات)']], 'new');
   api('settings').then(s => { appId.value = s.meta_app_id || ''; configId.value = s.meta_config_id || ''; if (s.wa_secret_saved) secret.placeholder = 'محفوظ، سيبه فاضي'; });
   const start = async () => {
     await api('settings', 'PUT', { meta_app_id: appId.value.trim(), meta_config_id: configId.value.trim(), wa_app_secret: secret.value });
@@ -181,8 +182,8 @@ function qrSignup(label, cap, close) {
     const finish = async () => {
       if (!code || !waba) return;
       window.removeEventListener('message', listen);
-      await api('signup/finish', 'POST', { code, waba_id: waba, label: label.value, daily_cap: cap.value });
-      close(); toast('الرقم اتربط'); await render();
+      const saved = await api('signup/finish', 'POST', { code, waba_id: waba, label: label.value, daily_cap: cap.value, sync_history: old.value === 'all' });
+      close(); toast(saved.warning || 'الرقم اتربط'); await render();
     };
     const listen = event => {
       if (!/^https:\/\/([\w-]+\.)?facebook\.com$/.test(event.origin)) return;
@@ -196,8 +197,9 @@ function qrSignup(label, cap, close) {
       { config_id: configId.value.trim(), response_type: 'code', override_default_response_type: true, extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
   };
   return h('div', {}, h('ol', {}, ['في developers.facebook.com: ضيف منتج Facebook Login for Business واعمل Configuration من نوع WhatsApp Embedded Signup',
-    'ضيف دومين الأداة في Allowed domains و Valid OAuth redirect URIs', 'التطبيق لازم يكون Live ومسموح له بالخاصية من Meta (لسه beta)'].map(x => h('li', {}, x))),
-    h('div', { class: 'fields' }, field('App ID', appId), field('Configuration ID', configId), field('App Secret', secret)), status,
+    'ضيف دومين الأداة في Allowed domains و Valid OAuth redirect URIs', 'التطبيق لازم يكون Live وحسابك Tech Provider أو Solution Partner'].map(x => h('li', {}, x))),
+    h('div', { class: 'fields' }, field('App ID', appId), field('Configuration ID', configId), field('App Secret', secret), field('المحادثات', old)),
+    h('p', { class: 'muted' }, 'للمزامنة والرسايل اللي بتبعتها من الموبايل: اشترك في حقول history و smb_app_state_sync و smb_message_echoes في Webhook التطبيق.'), status,
     btn('افتح تسجيل Meta وامسح QR', start, 'go', 'check', 'qr-start'));
 }
 
@@ -233,7 +235,7 @@ pages.settings = async () => {
   file.addEventListener('change', async () => { try { await save(() => ({}))(); await api('settings', 'PUT', { company_logo: await readLogo(file.files[0]) }); await render(); } catch (e) { toast(e.message); } });
   const body = {
     numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
-      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'),
+      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.sync_status && tag(n.sync_status === 'declined' ? 'رفض مشاركة القديم' : n.sync_status === 'requested' ? 'المزامنة اتطلبت' : `مزامنة القديم ${n.sync_status.split(':')[1]}%`, n.sync_status === 'declined' ? 'warn' : 'ok'), n.paused && tag('واقف', 'warn'),
       btn('غير الاسم', () => renameNumber(n), 'sm'),
       n.provider === 'cloud' && btn('قوالب جاهزة', () => starterForm(n), 'sm'),
       n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'))),

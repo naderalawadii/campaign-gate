@@ -37,6 +37,8 @@ alter table numbers add column if not exists waba_id text not null default '';
 alter table numbers add column if not exists access_token text not null default '';
 alter table numbers add column if not exists quality text not null default '';
 alter table messages add column if not exists kind text not null default 'text';
+alter table numbers add column if not exists sync_status text not null default '';
+create table if not exists wa_names (number_id int not null, phone text not null, name text not null, primary key (number_id, phone));
 alter table messages add column if not exists wa_id text not null default '';
 alter table messages add column if not exists error text not null default '';
 alter table contacts add column if not exists industry text default '';

@@ -274,10 +274,10 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   }
 
   // The conversation of someone who wrote first. One hidden inbox campaign per number holds them.
-  async function inboxConversation(number, from, name, lead = { source_type: 'Inbound', source_channel: 'رسالة واتساب' }) {
+  async function inboxConversation(number, from, name, lead = { source_type: 'Inbound', source_channel: 'رسالة واتساب' }, quiet = false) {
     let contact = await db.one('select * from contacts where phone=$1', [from]);
     if (!contact) {
-      await addLead(from, { name, ...lead });
+      await (quiet ? upsertContact : addLead)(from, { name, ...lead });
       contact = await db.one('select * from contacts where phone=$1', [from]);
     }
     await db.query(`insert into campaigns(name,goal,number_id,status,type) select 'رسائل واردة','افهم طلب العميل ورد عليه، واعرض اجتماع لو ظهر اهتمام',$1::int,'active','inbound'
@@ -322,9 +322,77 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     return { added: rows.length, enrollmentId: enrollment.id, optedOut };
   }
 
+  // Coexistence: the owner keeps using the WhatsApp Business app on the same number.
+  const digits = v => (/^\d{7,15}$/.test(String(v || '').replace(/^\+/, '')) ? String(v).replace(/^\+/, '') : '');
+  const wordsOf = m => m.text?.body || m.button?.text || m.interactive?.button_reply?.title || m[m.type]?.caption
+    || `[${{ image: 'صورة', audio: 'رسالة صوتية', video: 'فيديو', document: 'ملف', sticker: 'ستيكر', location: 'موقع', contacts: 'جهة اتصال' }[m.type] || 'ملف وسائط'}]`;
+
+  async function conversationFor(number, phone) {
+    const known = await db.one('select name from wa_names where number_id=$1 and phone=$2', [number.id, phone]);
+    return await db.one(`select e.id from enrollments e join campaigns c on c.id=e.campaign_id join contacts k on k.id=e.contact_id
+      where k.phone=$1 and coalesce(e.number_id,c.number_id)=$2 order by (c.type='inbound'), e.id desc limit 1`, [phone, number.id])
+      || inboxConversation(number, phone, known?.name || '', {}, true);
+  }
+
+  // Past chats: the same rules as an imported file. Read only, no consent, no reply window.
+  async function syncedHistory(number, history) {
+    for (const part of history) {
+      if (part.errors?.length) {
+        await db.query("update numbers set sync_status='declined' where id=$1", [number.id]);
+        await db.log('history_declined', { numberId: number.id, code: part.errors[0].code });
+        continue;
+      }
+      for (const thread of part.threads || []) {
+        const phone = digits(thread.id);
+        if (!phone || !thread.messages?.length) continue;
+        const enrollment = await conversationFor(number, phone);
+        const rows = thread.messages.filter(m => m.id && m.timestamp).map(m => {
+          const direction = digits(m.from) === phone ? 'in' : 'out';
+          return [enrollment.id, direction, wordsOf(m).slice(0, 4000), direction === 'out' ? 'sent' : 'received', new Date(m.timestamp * 1000).toISOString(), m.id];
+        });
+        for (let i = 0; i < rows.length; i += 200) {
+          const chunk = rows.slice(i, i + 200);
+          await db.query(`insert into messages(enrollment_id,direction,body,status,sent_at,wa_id,kind)
+            select v.e::int, v.d, v.b, v.s, v.t::timestamptz, v.w, 'import' from (values ${chunk.map((_, r) => `(${[1, 2, 3, 4, 5, 6].map(c => '$' + (r * 6 + c)).join(',')})`).join(',')}) as v(e,d,b,s,t,w)
+            where not exists (select 1 from messages x where x.wa_id=v.w)`, chunk.flat());
+        }
+        if (rows.some(r => r[1] === 'in' && guard.isOptOut(r[2]))) await db.query('update contacts set opted_out=true, opted_out_at=coalesce(opted_out_at,$2) where phone=$1', [phone, now().toISOString()]);
+      }
+      if (part.metadata?.progress !== undefined) await db.query('update numbers set sync_status=$2 where id=$1', [number.id, `history:${parseInt(part.metadata.progress, 10) || 0}`]);
+    }
+  }
+
+  // Sent by the owner from the phone: shown in the thread, and any waiting draft is dropped so nobody answers twice.
+  async function echoed(number, message) {
+    const phone = digits(message.to);
+    if (!phone || !message.id || await db.one('select 1 from messages where wa_id=$1', [message.id])) return;
+    const { id } = await conversationFor(number, phone);
+    const at = message.timestamp ? new Date(message.timestamp * 1000).toISOString() : now().toISOString();
+    await db.query(`update messages set status='superseded' where enrollment_id=$1 and status in ('draft','approved')`, [id]);
+    await db.query(`insert into messages(enrollment_id,direction,body,status,sent_at,wa_id,kind) values($1,'out',$2,'sent',$3,$4,'echo')`, [id, wordsOf(message).slice(0, 4000), at, message.id]);
+    await db.query(`update enrollments set status=case when status in ('won','lost','blocked') then status else 'sent' end, last_out_at=$2 where id=$1`, [id, at]);
+  }
+
+  async function syncedNames(number, list) {
+    for (const item of list) {
+      const phone = digits(item.contact?.phone_number), name = String(item.contact?.full_name || item.contact?.first_name || '').slice(0, 80);
+      if (item.type !== 'contact' || !phone || !name || item.action === 'remove') continue;
+      await db.query('insert into wa_names(number_id,phone,name) values($1,$2,$3) on conflict(number_id,phone) do update set name=$3', [number.id, phone, name]);
+      await db.query("update contacts set name=$2 where phone=$1 and coalesce(name,'')=''", [phone, name]);
+    }
+  }
+
   async function onWebhook(payload) {
     for (const change of (payload.entry || []).flatMap(e => e.changes || [])) {
       const v = change.value || {};
+      if (['history', 'smb_message_echoes', 'smb_app_state_sync'].includes(change.field)) {
+        const own = await db.one('select * from numbers where phone_number_id=$1', [v.metadata?.phone_number_id || '']);
+        if (!own) continue;
+        if (change.field === 'history') await syncedHistory(own, v.history || []); // media of old messages arrives under value.messages: never treat it as new
+        else if (change.field === 'smb_app_state_sync') await syncedNames(own, v.state_sync || []);
+        else for (const m of v.message_echoes || []) await echoed(own, m);
+        continue;
+      }
       for (const st of v.statuses || []) {
         if (st.status !== 'failed') continue;
         const error = st.errors?.[0]?.title || 'failed';
@@ -424,7 +492,17 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const cap = Math.max(1, Math.min(Number(b.daily_cap) || 20, guard.LIMITS.maxDailyCap));
       const row = await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,'cloud',$4,$5,$6)
         on conflict(phone) do update set provider='cloud', phone_number_id=$4, waba_id=$5, access_token=$6 returning *`, [b.label || n.name || n.phone, n.phone, cap, n.phone_number_id, b.waba_id, n.access_token]);
-      return publicNumber(row);
+      // Old chats come only when the person asks for them; by default only new messages arrive.
+      let warning = '';
+      if (b.sync_history === true) {
+        if (!n.on_biz_app) warning = 'الرقم مش على تطبيق WhatsApp Business، فمفيش محادثات قديمة تتزامن';
+        else try {
+          for (const type of ['smb_app_state_sync', 'history']) await whatsapp.syncApp(row, s.graph_version, type);
+          await db.query("update numbers set sync_status='requested' where id=$1", [row.id]);
+          row.sync_status = 'requested';
+        } catch (e) { warning = `الرقم اتربط، بس طلب المزامنة فشل: ${e.message}`; }
+      }
+      return { ...publicNumber(row), warning };
     }],
     ['POST', /^\/api\/sync\/hubspot\/import$/, async () => {
       let rows;
@@ -486,7 +564,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     ['GET', /^\/api\/lessons$/, async () => ({
       lessons: await db.query(`select * from lessons where status<>'rejected' order by status desc, id desc limit 200`),
       weeks: await db.query(`select to_char(date_trunc('week', sent_at), 'MM-DD') week, count(*)::int sent, count(*) filter (where original<>'' and original<>body)::int edited
-        from messages where status='sent' and direction='out' and kind<>'import' and sent_at is not null group by date_trunc('week', sent_at) order by date_trunc('week', sent_at) desc limit 8`)
+        from messages where status='sent' and direction='out' and kind not in ('import','echo') and sent_at is not null group by date_trunc('week', sent_at) order by date_trunc('week', sent_at) desc limit 8`)
     })],
     // Learn from what happened inside the tool: corrections, rejections, opt-outs and wins.
     ['POST', /^\/api\/lessons\/analyze$/, async () => {
@@ -812,7 +890,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/stats$/, async () => ({
       ...await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from contacts where opted_out) opted_out,
-        (select count(*)::int from messages where direction='out' and status='sent' and kind<>'import') sent, (select count(*)::int from messages where direction='in' and kind<>'import') replies,
+        (select count(*)::int from messages where direction='out' and status='sent' and kind not in ('import','echo')) sent, (select count(*)::int from messages where direction='in' and kind<>'import') replies,
         (select count(*)::int from enrollments where status='won') won, (select count(*)::int from messages where status in ('draft','approved','unconfirmed')) waiting`),
       events: await db.query('select * from events order by id desc limit 30'),
       sources: await db.query(`select coalesce(nullif(k.source_type,''),'غير محدد') source, count(distinct k.id)::int contacts,
@@ -853,7 +931,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
           return ok ? send(200, q.get('hub.challenge') || '', 'text/plain') : send(403, { error: 'verify token غلط' });
         }
         const chunks = []; let size = 0;
-        for await (const c of req) { size += c.length; if (size > 1e6) fail('كبير', 413); chunks.push(c); }
+        for await (const c of req) { size += c.length; if (size > 4e6) fail('كبير', 413); chunks.push(c); }
         const raw = Buffer.concat(chunks);
         if (req.method !== 'POST' || !validSignature(s.wa_app_secret, raw, req.headers['x-hub-signature-256'])) return send(401, { error: 'توقيع غلط' });
         await onWebhook(JSON.parse(raw.toString('utf8')));
@@ -884,7 +962,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
           return send(200, result);
         }
         if (path === '/api/v1/stats' && req.method === 'GET') {
-          return send(200, await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from messages where direction='out' and status='sent' and kind<>'import') sent,
+          return send(200, await db.one(`select (select count(*)::int from contacts) contacts, (select count(*)::int from messages where direction='out' and status='sent' and kind not in ('import','echo')) sent,
             (select count(*)::int from messages where direction='in' and kind<>'import') replies, (select count(*)::int from enrollments where status='won') won`));
         }
         return send(404, { error: 'مش موجود' });
