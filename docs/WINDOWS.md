@@ -43,8 +43,16 @@ Test-Path .\package.json
 - لو تنزيل npm فشل بسبب الشبكة، شغّل Start.cmd تاني. لو ظهر تنبيه QR، ده يحتاج Worker على جهاز أو VPS دائم، وVercel وحده مش كفاية. Cloud API مسار منفصل.
 - دليل الـ Worker المتقدم: https://github.com/naderalawadii/campaign-gate/blob/main/docs/WHATSAPP.md
 
+### الـ QR والقفل على Windows
+
+- الكود ممكن ياخد لحد دقيقة أو أكتر. لو صفحة واتساب فتحت من غير كود، الخدمة بتعيد فتحها لوحدها. لو ظهر فشل، اضغط الزر تاني.
+- لو فولدر البرنامج مساره طويل، جلسات واتساب بتتحفظ في فولدر `.campaign-gate` جوه مجلد المستخدم. احميه زي كلمة السر.
+- لو البرنامج مش بيفتح وظهر `EEXIST` و`data.cg-lock`، اتأكد إن كل نوافذه مقفولة وامسح فولدر `data.cg-lock` بس. **أوعى تمسح `data`** لأن فيه بياناتك.
+
 ## English quick start
 
 Download the official ZIP via **Code → Download ZIP**, extract it and double-click **Start.cmd** inside the extracted folder. The launcher locates or installs verified Node.js 24 per-user, installs application packages, runs the bilingual setup wizard and starts the app. Sign in with **Installation owner** using the password you set during setup, or choose **Team member** if your company administrator invited you. No Git, shared publisher accounts or administrator privileges required.
 
 If Windows reports package.json ENOENT, you are in the wrong directory. Do not run npm commands from your home folder. You can also run the two explicit PowerShell download-and-run commands above after reviewing the script. An existing .env file is never overwritten.
+
+A QR can take a minute or more; the worker reopens WhatsApp Web when it loads without one. When the app folder has a long path, sessions are stored in `.campaign-gate` inside your user folder, so protect it like a password. If startup reports `EEXIST` for `data.cg-lock`, make sure every app window is closed and delete only that folder, never `data`.
