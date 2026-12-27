@@ -53,7 +53,7 @@ export async function restore(file,dir,key,dataKey){
           await space.atomic(async q=>{
             await q('delete from sessions');
             await q('delete from linked_slots');
-            await q('delete from linked_sessions');
+            await q('delete from linked_session_files');
             await q('update numbers set paused=true,auto_reply=false');
             await q("update campaigns set status='paused' where status='active'");
             await q("update messages set status='unconfirmed',automatic=false where status in ('sending','approved')");
