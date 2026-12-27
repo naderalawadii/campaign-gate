@@ -1,6 +1,17 @@
 # Campaign Gate by Nader Al-Awadi
 
-**نسخة Self-Hosted تجريبية (Beta)، وليست إصدارًا مستقرًا لجميع طرق التثبيت بعد.** ابدأ من [دليل التثبيت والاستعادة بالعربي والإنجليزي](docs/SELF-HOST.md). نزّل فرع المراجعة وثبّت Node.js 24، ثم افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على macOS وLinux. لو عندك نسخة قديمة، اقرأ تعليمات النسخ الاحتياطي قبل التشغيل.
+## Windows: حمل واشتغل من غير Git
+
+ظهور ENOENT أو package.json not found معناه إنك مش داخل فولدر البرنامج، مش إنك محتاج مفتاح تشفير.
+
+1. [نزّل ZIP من GitHub](https://github.com/naderalawadii/campaign-gate/archive/refs/heads/main.zip).
+2. Extract All، ثم افتح فولدر campaign-gate-main المستخرج.
+3. اضغط مرتين على **Start.cmd**. هيجهز Node.js 24 تلقائيًا لو ناقص، وينزّل الحزم، ويبدأ معالج التثبيت.
+
+**[دليل Windows من البداية للنهاية بالعربي والإنجليزي](docs/WINDOWS.md)**. كل شركة بتسطب نسختها وحساباتها؛ مش محتاج تسجل حساب عند صاحب المنتج.
+
+
+**نسخة Self-Hosted تجريبية (Beta)، وليست إصدارًا مستقرًا لجميع طرق التثبيت بعد.** ابدأ من [دليل التثبيت والاستعادة بالعربي والإنجليزي](docs/SELF-HOST.md). نزّل ZIP من main واستخرجه، ثم افتح `Start.cmd` على Windows أو شغّل `sh Start.command` على macOS وLinux. لو عندك نسخة قديمة، اقرأ تعليمات النسخ الاحتياطي قبل التشغيل.
 
 **Self-hosted Beta.** Use only your own accounts, credentials, database and hosting. [Setup and recovery](docs/SELF-HOST.md) · [Validation and remaining work](docs/VALIDATION.md) · [Proposed brand and agency terms](docs/BRAND-TERMS.md)
 
@@ -43,10 +54,7 @@
 
 ## التشغيل على جهازك
 
-1. نزل Node.js إصدار 24 أو أحدث.
-2. في فولدر المشروع: `npm ci --ignore-scripts`
-3. شغّل `npm run setup` على تثبيت جديد واحفظ ملف `.env` بشكل آمن.
-4. `npm start` وافتح http://127.0.0.1:3000
+Windows: اتبع [دليل التثبيت المبسط](docs/WINDOWS.md) وشغل Start.cmd من فولدر المشروع بعد فك الضغط، وليس من مجلد المستخدم. macOS/Linux: شغّل sh Start.command من فولدر المشروع مع Node 24. افتح العنوان المحلي اللي هيظهر بعد الإعداد.
 
 ## أول حملة
 

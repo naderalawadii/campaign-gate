@@ -1,0 +1,40 @@
+name: Windows no-Git onboarding
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  clean-install:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build a local GitHub-style ZIP
+        shell: powershell
+        run: |
+          $base=Join-Path $env:RUNNER_TEMP "cg-source"
+          $src=Join-Path $base "campaign-gate-main"
+          New-Item -ItemType Directory -Path $src -Force | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -notin @(".git","node_modules",".env") } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $src -Recurse -Force }
+          Compress-Archive -Path $src -DestinationPath (Join-Path $env:RUNNER_TEMP "source.zip") -Force
+      - name: Install from ZIP and rerun without deleting data
+        shell: powershell
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP "cg-clean"
+          $zip=Join-Path $env:RUNNER_TEMP "source.zip"
+          & .\Install-Windows.ps1 -InstallDir $dir -ArchivePath $zip -PrepareOnly
+          if($LASTEXITCODE -ne 0){throw "First install failed"}
+          if(-not (Test-Path (Join-Path $dir "node_modules\pg\package.json"))){throw "Dependencies missing"}
+          & .\Install-Windows.ps1 -InstallDir $dir -ArchivePath $zip -PrepareOnly
+          if($LASTEXITCODE -ne 0){throw "Rerun failed"}
+          if(Test-Path (Join-Path $dir ".env")){throw "Preflight unexpectedly created credentials"}
+          Push-Location $dir
+          try { npm test; if($LASTEXITCODE -ne 0){throw "Windows app tests failed"} }
+          finally { Pop-Location }
