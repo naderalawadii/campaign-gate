@@ -83,40 +83,27 @@ pages.contacts = async () => {
   const list = await api('contacts');
   const kind = x => x.opted_out ? 'out' : x.consent_source && x.consent_date ? 'ok' : 'none';
   const f = state.kind || 'all', src = state.source || '', search = input(state.q || '', { placeholder: 'دور بالاسم أو الشركة أو الرقم' });
-  const body = h('tbody');
+  const body = h('tbody'), more = h('p', { class: 'muted' });
   const fill = () => {
     state.q = search.value;
     const rows = list.filter(x => (f === 'all' || kind(x) === f) && (!src || x.source_type === src) && `${x.name} ${x.company} ${x.phone}`.includes(search.value));
-    body.replaceChildren(...rows.map(x => h('tr', {}, h('td', {}, btn(x.name || x.phone, () => openLead(x), 'sm')), h('td', {}, x.company), h('td', { dir: 'ltr' }, x.phone),
+    more.textContent = rows.length > 300 ? tr(`ظاهر أول 300 من ${rows.length}. استخدم البحث للباقي.`, `Showing 300 of ${rows.length}. Search for the rest.`) : '';
+    body.replaceChildren(...rows.slice(0, 300).map(x => h('tr', {}, h('td', {}, btn(x.name || x.phone, () => openLead(x), 'sm')), h('td', {}, x.company), h('td', { dir: 'ltr' }, x.phone),
       h('td', {}, x.source_type ? [tag(x.source_type), ' ', h('span', { class: 'muted' }, x.source_channel)] : h('span', { class: 'muted' }, caption('غير محدد'))), h('td', {}, x.stage),
       h('td', {}, kind(x) === 'ok' ? tag(x.consent_source, 'ok') : kind(x) === 'out' ? tag(caption('طلب الإيقاف'), 'warn') : tag(caption('من غير موافقة'))),
       h('td', {}, !x.opted_out && btn(caption('إيقاف'), async () => { await api(`contacts/${x.id}/opt-out`, 'POST', {}); await render(); }, 'sm')))));
   };
   search.addEventListener('input', fill); fill();
 
-  const preview = h('div'), file = h('input', { type: 'file', accept: '.csv' });
-  const load = async blob => {
-    const csv = await blob.text(), lines = csv.trim().split('\n');
-    const has = lines[0].toLowerCase().includes('phone');
-    preview.replaceChildren(h('p', {}, has ? `الملف فيه ${lines.length - 1} صف` : 'الملف مش بنفس القالب: عمود phone مش موجود'),
-      has ? btn(caption('استيراد الكل'), async () => { const r = await api('contacts/import', 'POST', { csv }); toast(`اتسجل ${r.imported}: مؤهل ${r.eligible}، من غير موافقة ${r.noConsent}${r.invalid.length ? '، صفوف غلط ' + r.invalid.join(', ') : ''}`); await render(); }, 'go') : '');
-  };
-  file.addEventListener('change', () => file.files[0] && load(file.files[0]));
-  const drop = h('label', { class: 'drop', 'data-tour': 'drop' }, icon('upload'), h('div', {}, 'اسحب ملف CSV هنا أو اضغط للاختيار'), file);
-  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); load(e.dataTransfer.files[0]); });
-
   const chips = (current, key, options) => h('div', { class: 'chips' }, options.map(([v, l]) => h('button', { class: 'chip' + (current === v ? ' on' : ''), onclick: () => go('contacts', { [key]: v }) }, l)));
   return [head(caption('العملاء'), 'ارفعهم مرة واحدة أو ضيفهم واحد واحد',
     btn(caption('نسخ أعمدة القالب'), async () => { await navigator.clipboard.writeText(await templateText()); toast(caption('اتنسخت')); }),
     !state.demo && h('a', { class: 'btn', href: '/leads_template.csv', download: '' }, caption('نزل قالب CSV')),
     state.demo && btn(caption('ارفع ملف تجريبي'), async () => { await api('contacts/import', 'POST', { csv: 'demo' }); toast('اتسجل 3 عملاء تجريبيين، واحد منهم من غير موافقة'); await render(); }, '', 'upload', 'demo-import'),
-    btn(caption('من HubSpot أو Sheets'), () => go('integrations')),
     btn(caption('ضيف ليد'), () => openLead(), 'go', 'plus', 'add-lead')),
-    card(null, drop, preview),
+    h('div', { 'data-tour': 'drop' }, leadImport({ start: state.leadSource, done: async () => { state.leadSource = ''; await render(); } })),
     h('div', { class: 'row', style: 'margin:14px 0' }, h('div', { style: 'flex:1;min-width:220px' }, search),
       chips(f, 'kind', [['all', `الكل ${list.length}`], ['ok', caption('مؤهل')], ['none', caption('من غير موافقة')], ['out', caption('موقوف')]])),
     h('div', { class: 'row', style: 'margin-bottom:14px' }, chips(src, 'source', [['', caption('كل المصادر')], ...Object.keys(SOURCES).map(k => [k, `${k} ${list.filter(x => x.source_type === k).length}`])])),
-    h('div', { class: 'card wrap' }, h('table', {}, h('thead', {}, h('tr', {}, [caption('الاسم'), caption('الشركة'), caption('الرقم'), caption('المصدر'), caption('المرحلة'), caption('الموافقة'), ''].map(x => h('th', {}, x)))), body), !list.length && empty(caption('لسه مفيش عملاء')))];
+    h('div', { class: 'card wrap' }, h('table', {}, h('thead', {}, h('tr', {}, [caption('الاسم'), caption('الشركة'), caption('الرقم'), caption('المصدر'), caption('المرحلة'), caption('الموافقة'), ''].map(x => h('th', {}, x)))), body), !list.length && empty(caption('لسه مفيش عملاء')), more)];
 };

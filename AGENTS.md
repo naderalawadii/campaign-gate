@@ -4,7 +4,7 @@ Help the owner customise this app. Reply in their language.
 
 Map: `src/guard.js` safety rules, `src/app.js` routes and prompts, `src/llm.js` model providers,
 `src/whatsapp.js` Cloud API,
-`src/db.js` schema, `src/auth.js` roles, `src/composio.js` integrations,
+`src/db.js` schema, `src/auth.js` roles, `src/composio.js` integrations, `src/leads.js` lead sources,
 `public/` dashboard (one file per screen, `demo.js` + `tour.js` interactive demo, `app.css` brand). Run `npm test` after every change.
 
 Most customisation needs no code: company, offer, tone, knowledge and prompts live in the dashboard.

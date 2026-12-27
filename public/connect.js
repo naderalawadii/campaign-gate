@@ -13,7 +13,6 @@ const META = ['whatsapp', 'facebook', 'instagram', 'metaads', 'facebook_ads'];
 function syncCard(settings, connected) {
   const need = slug => !connected.includes(slug) && tag(caption('اربط الأداة الأول'), 'warn');
   const slack = input(settings.slack_channel, { dir: 'ltr', placeholder: '#sales' });
-  const sheet = input('', { dir: 'ltr', placeholder: 'https://docs.google.com/spreadsheets/d/...' });
   const push = select([['', caption('لأ')], ['on', 'أيوه، تلقائي مع كل رد وتحقق هدف']], settings.hubspot_push);
   const row = (slug, title, what, ...controls) => h('div', { class: 'item' }, h('div', { class: 'row' }, brand(title, '', slug), h('b', {}, title), need(slug)), h('p', { class: 'muted' }, what), controls);
   const done = text => async () => { toast(text); await render(); };
@@ -22,7 +21,8 @@ function syncCard(settings, connected) {
       h('div', { class: 'row' }, btn(caption('حفظ'), async () => { await api('settings', 'PUT', { hubspot_push: push.value }); await done(caption('اتحفظ'))(); }, 'sm'),
         btn(caption('استورد من HubSpot'), async () => { const r = await api('sync/hubspot/import', 'POST', {}); await done(`اتسجل ${r.imported} من HubSpot`)(); }, 'sm go', null, 'hubspot-import'),
         btn(caption('ابعت اللي ردوا'), async () => { const r = await api('sync/hubspot/push', 'POST', {}); toast(`اتبعت ${r.pushed}${r.failed ? '، وفشل ' + r.failed : ''}`); }, 'sm'))),
-    row('googlesheets', 'Google Sheets', 'استيراد ليدز من شيت أول صف فيه هو أعمدة القالب.', field(caption('رابط الشيت'), sheet), btn(caption('استورد من الشيت'), async () => { const r = await api('sync/sheets', 'POST', { spreadsheet: sheet.value }); await done(`اتسجل ${r.imported}، مؤهل ${r.eligible}`)(); }, 'sm go')),
+    row('googlesheets', 'Google Sheets', tr('اختار الشيت والأعمدة بنفسك. مش محتاج قالب معين.', 'Choose the sheet and match its columns. No template needed.'), btn(tr('هات ليدز من الشيت', 'Get leads from a sheet'), () => go('contacts', { leadSource: 'googlesheets' }), 'sm go')),
+    h('div', { class: 'item' }, h('b', {}, tr('ليدز من CRM تاني', 'Leads from another CRM')), h('p', { class: 'muted' }, tr('Salesforce وZoho وPipedrive وOdoo وAttio وClose وAirtable: اربط الأداة من فوق، وبعدها هات الليدز.', 'Salesforce, Zoho, Pipedrive, Odoo, Attio, Close and Airtable: connect the tool above, then get the leads.')), btn(tr('هات ليدز', 'Get leads'), () => go('contacts'), 'sm go')),
     row('slack', 'Slack', 'تنبيه في القناة لما عميل يرد أو يحتاجك أو الهدف يتحقق.', field(caption('القناة'), slack), btn(caption('حفظ'), async () => { await api('settings', 'PUT', { slack_channel: slack.value }); toast(caption('اتحفظ')); }, 'sm')),
     row('googlecalendar', 'Google Calendar', 'احجز اجتماع بميعاد وMeet من جوه المحادثة، بزرار "احجز اجتماع".'),
     row('whatsapp', 'WhatsApp', 'الإرسال من رقمك المربوط في Composio: اختار "عن طريق Composio" وإنت بتربط الرقم. استقبال الردود محتاج Webhook من Meta.', btn(caption('اربط رقم'), addNumber, 'sm')));
