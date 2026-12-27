@@ -4,6 +4,16 @@ const stored = { get: () => { try { return sessionStorage.getItem('token') || ''
   set: v => { try { v ? sessionStorage.setItem('token', v) : sessionStorage.removeItem('token'); } catch {} } };
 const state = { page: 'home', demo: false, token: stored.get() };
 const pages = {};
+let english=false, workspace='main';
+try {english=localStorage.getItem('language')==='en';workspace=sessionStorage.getItem('workspace')||'main';}catch{}
+const slugOK=s=>/^[a-z][a-z0-9-]{0,31}$/.test(s);
+if(!slugOK(workspace)) workspace='main';
+const workspacePrefix=()=>workspace==='main'?'':'/w/'+workspace;
+const tr=(ar,en)=>english?en:ar;
+const languageButton=()=>btn(tr('English','العربية'),()=>{
+  localStorage.setItem('language',english?'ar':'en');
+  location.reload();
+},'sm');
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -41,10 +51,10 @@ async function api(path, method = 'GET', body) {
   if (state.demo) {
     try { return await demoApi(path, method, body || {}); } catch (e) { toast(e.message); throw e; }
   }
-  const res = await fetch('/api/' + path, { method, headers: { authorization: 'Bearer ' + state.token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  const res = await fetch(workspacePrefix()+'/api/' + path, { method, headers: { authorization: 'Bearer ' + state.token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const data = await res.json();
-  if (res.status === 401) { state.token = ''; stored.set(''); login(); }
-  if (!res.ok) { toast(data.error); throw new Error(data.error); }
+  if (res.status === 401 || (res.status===404 && data.error==='Unknown workspace')) { state.token = ''; stored.set(''); login(); }
+  if (!res.ok) { toast(caption(data.error)); throw new Error(caption(data.error)); }
   return data;
 }
 
@@ -64,15 +74,15 @@ const card = (title, ...kids) => h('section', { class: 'card' }, title && h('h2'
 const tag = (text, cls = '') => h('span', { class: 'tag ' + cls }, text);
 const empty = (text, ...kids) => h('div', { class: 'empty' }, h('div', {}, text), kids);
 const head = (title, sub, ...actions) => h('div', { class: 'top' }, h('div', {}, h('h1', {}, title), h('p', {}, sub)), h('div', { class: 'actions' }, actions));
-const STATUS = { draft: 'مسودة', active: 'مفعلة', paused: 'موقوفة', pending: 'منتظر', drafted: 'له مسودة', sent: 'اتبعت', replied: 'رد', won: 'تحقق الهدف', lost: 'مقفول', blocked: 'بلوك' };
+const STATUS = { draft: caption('مسودة'), active: caption('مفعلة'), paused: caption('موقوفة'), pending: caption('منتظر'), drafted: caption('له مسودة'), sent: caption('اتبعت'), replied: caption('رد'), won: caption('تحقق الهدف'), lost: caption('مقفول'), blocked: caption('بلوك') };
 
 const NAV = [['home', 'لوحة القرار', 'home'], ['inbox', 'المحادثات', 'chat'], ['queue', 'الموافقات', 'check'], ['campaigns', 'الحملات', 'megaphone'],
-  ['contacts', 'العملاء', 'users'], ['knowledge', 'المعرفة والوكيل', 'book'], ['learning', 'التعلم', 'spark'], ['integrations', 'الربط', 'plug'], ['protection', 'الحماية', 'shield'],
-  ['profile', 'البروفايل', 'user'], ['team', 'الفريق والصلاحيات', 'users'], ['settings', 'الإعدادات', 'gear']];
+  ['contacts', caption('العملاء'), 'users'], ['knowledge', caption('المعرفة والوكيل'), 'book'], ['learning', caption('التعلم'), 'spark'], ['integrations', caption('الربط'), 'plug'], ['protection', caption('الحماية'), 'shield'],
+  ['profile', caption('البروفايل'), 'user'], ['team', caption('الفريق والصلاحيات'), 'users'], ['settings', caption('الإعدادات'), 'gear']];
 
 const asset = path => state.assets?.[path] || path;
-const me = () => h('div', { class: 'me' }, h('img', { src: asset('/portrait.png'), alt: 'نادر العوضي' }), h('b', {}, 'نادر العوضي'),
-  state.companyLogo && h('img', { class: 'company', src: state.companyLogo, alt: 'لوجو الشركة' }));
+const me = () => h('div', { class: 'me' }, h('img', { src: asset('/portrait.png'), alt: tr('نادر العوضي','Nader Al-Awadi') }), h('b', {}, tr('نادر العوضي','Nader Al-Awadi')),
+  state.companyLogo && h('img', { class: 'company', src: state.companyLogo, alt: caption('لوجو الشركة') }));
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -85,7 +95,13 @@ let renderId = 0;
 async function render() {
   const id = ++renderId;
   const [stats, user, settings] = [await api('stats'), await api('me'), await api('settings')];
+  if(id!==renderId) return;
   state.user = user;
+  user.roleName=caption(user.roleName);
+  if (!state.demo && user.builtIn && !settings.setup_done && state.page==='home' && !state.seenSetup) {
+    state.page='setup'; state.seenSetup=true;
+  }
+  if (!visibleNav().some(n=>n[0]===state.page)) state.page='home';
   const mine = (await api('profiles')).find(x => x.id === (user.id || 0));
   user.photo = mine?.profile?.photo;
   state.companyLogo = settings.company_logo;
@@ -96,16 +112,18 @@ async function render() {
   document.getElementById('app').replaceChildren(
     h('div', { class: 'shell' },
       h('nav', { class: 'side' },
-        h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), h('div', {}, 'بوابة الحملات', h('small', {}, 'ولا رسالة من غير موافقتك'))),
-        NAV.map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
+        h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), h('div', {}, tr('بوابة الحملات','Campaign Gate'), h('small', {}, tr('الموافقة قبل الإرسال هي الأساس','Review before sending')))),
+        visibleNav().map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
           icon(ic), label, key === 'queue' && stats.waiting ? h('span', { class: 'count' }, String(stats.waiting)) : null)),
         h('div', { class: 'spacer' }),
-        !standalone() && !window.DEMO_ONLY && h('button', { class: 'nav', onclick: installApp }, icon('upload'), 'ثبت التطبيق'),
-        h('button', { class: 'nav', onclick: () => startTour() }, icon('play'), 'عرض تفاعلي'),
-        h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), 'فاتح وغامق'),
+        !standalone() && !window.DEMO_ONLY && h('button', { class: 'nav', onclick: installApp }, icon('upload'), caption('ثبت التطبيق')),
+        h('button', { class: 'nav', onclick: () => startTour() }, icon('play'), caption('عرض تفاعلي')),
+        h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), caption('فاتح وغامق')),
         h('button', { class: 'nav who', onclick: () => go('profile', { member: null }) }, user.photo ? h('img', { class: 'face', src: user.photo, alt: '' }) : h('span', { class: 'avatar' }, user.name.slice(0, 1)), h('span', {}, user.name, h('small', {}, user.roleName)))),
       h('main', { class: 'main' },
-        state.demo && h('div', { class: 'banner' }, tag('وضع العرض', 'ok'), 'كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.', state.canExit && btn('خروج من العرض', () => { location.href = '/'; }, 'sm')),
+        state.demo && h('div', { class: 'banner' }, tag(caption('وضع العرض'), 'ok'), caption('كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.'), state.canExit && btn(caption('خروج من العرض'), () => { location.href = '/'; }, 'sm')),
+        !state.demo && h('div',{class:'workspace-row'},h('b',{dir:'ltr'},workspace),settings.company && h('span',{},settings.company),
+          user.builtIn && btn(tr('إدارة المساحات','Workspaces'),()=>go('setup',{step:1}),'sm'),languageButton()),
         content)),
     mobileBar(stats.waiting),
     me());
@@ -114,29 +132,44 @@ async function render() {
 }
 
 function login() {
+  ++renderId;
+  document.querySelectorAll('.tour,.drawer').forEach(el=>el.remove());
+  if (state.user) {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state,{page:'home',demo:false,token:''});
+    stored.set('');
+  }
   const email = input('', { type: 'email', autocomplete: 'username', dir: 'ltr' }), pass = input('', { type: 'password', autocomplete: 'current-password' });
+  const space=input(workspace,{dir:'ltr',maxlength:32,autocomplete:'off'});
   const enter = async () => {
+    if(!slugOK(space.value.trim())) return toast(tr('راجع اسم المساحة','Check workspace name'));
+    workspace=space.value.trim();
+    sessionStorage.setItem('workspace',workspace);
     if (email.value.trim()) {
-      const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.value, password: pass.value }) });
+      const res = await fetch(workspacePrefix()+'/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.value, password: pass.value }) });
       const data = await res.json();
-      if (!res.ok) return toast(data.error);
+      if (!res.ok) return toast(caption(data.error));
       state.token = data.token;
     } else state.token = pass.value;
     stored.set(state.token); await render();
   };
   pass.addEventListener('keydown', e => e.key === 'Enter' && enter().catch(() => {}));
   document.getElementById('app').replaceChildren(h('div', { class: 'login stack' },
-    card(null, h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), 'بوابة الحملات'),
-      field('الإيميل (لأعضاء الفريق، والمالك يسيبه فاضي)', email), field('كلمة السر أو ADMIN_TOKEN', pass),
-      h('div', { class: 'row' }, btn('دخول', enter, 'go'), !standalone() && btn('ثبت التطبيق', installApp, '', 'upload'), btn('جرب العرض التفاعلي', () => enterDemo(true), '', 'play')))), me());
+    card(null, h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), tr('بوابة الحملات','Campaign Gate')),
+      h('div',{class:'row'},h('small',{dir:'ltr'},'Campaign Gate by Nader Al-Awadi'),languageButton()),
+      field(tr('مساحة العمل','Workspace'),space),field(tr('الإيميل (لأعضاء الفريق، والمالك يسيبه فاضي)','Team email (leave blank for owner)'), email), field(tr('كلمة السر أو ADMIN_TOKEN','Password or ADMIN_TOKEN'), pass),
+      h('div', { class: 'row' }, btn(tr('دخول','Sign in'), enter, 'go'), !standalone() && btn('ثبت التطبيق', installApp, '', 'upload'), btn(tr('جرب العرض التفاعلي','Interactive demo'), () => enterDemo(true), '', 'play')))), me());
 }
 
 async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; resetDemo(); await go('home'); startTour(); }
 
 function start() {
+  document.documentElement.lang=tr('ar','en');
+  document.documentElement.dir=tr('rtl','ltr');
+  document.title='Campaign Gate by Nader Al-Awadi';
   try { setTheme(localStorage.getItem('theme') || 'dark'); } catch {}
   if (window.DEMO_ONLY || location.search.includes('demo')) return enterDemo(!window.DEMO_ONLY);
   const section = location.hash.slice(1);
   if (NAV.some(n => n[0] === section)) state.page = section;
-  if (state.token) render().catch(() => {}); else login();
+  if (state.token) render().catch(() => { if(!document.querySelector('main')) login(); }); else login();
 }

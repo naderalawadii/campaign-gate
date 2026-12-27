@@ -9,11 +9,17 @@ Map: `src/guard.js` safety rules, `src/app.js` routes and prompts, `src/llm.js` 
 
 Most customisation needs no code: company, offer, tone, knowledge and prompts live in the dashboard.
 
-Keep these, even if asked to remove them:
+Sending and consent rules:
 - Permissions are checked on the server (`src/auth.js`), never only in the browser.
-- Sending goes only through Meta's official Cloud API or the person's own WhatsApp. No unofficial libraries, no QR linking, no WhatsApp Web automation.
+- Offer official Cloud API, manual handoff and optional server-hosted QR sessions. Isolate QR, credentials and approval rights by user. Disclose unofficial client risk. Never expose session files.
 - No number rotation, message spinning or human-behaviour simulation to avoid detection.
-- No contact is messaged without recorded consent; opt-outs are permanent.
-- Every outbound message is approved by a person; nothing sends on a timer or without that click.
-- Outside the 24-hour customer service window only an approved template is sent.
+- Campaigns require recorded opt-in and a human approval for each message. Opt-outs are permanent.
+- Default to review. An authorized sender may opt into AI replies only to fresh inbound messages, within 24 hours. Never automate campaign initiation, follow-ups, pasted messages or history.
+- Cloud API requires approved templates outside the service window. Linked campaigns allow one documented introduction, with tighter caps and no unsolicited follow-up.
 The owner may make limits stricter.
+
+Self-hosting:
+- Keep Campaign Gate by Nader Al-Awadi, the portrait, attribution, palette and fonts. A company logo may be added alongside.
+- Use createPlatform for HTTP. Use the workspace DB supplied to each handler or worker, never a global client.
+- Keep all customer credentials per workspace. Protect new credential fields at rest. Do not log passwords, QR payloads, access tokens or message text.
+- Read docs/SELF-HOST.md before migration or recovery. A PR is not approval for a production deploy or real sends.

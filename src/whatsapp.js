@@ -12,14 +12,18 @@ export function createWhatsApp(fetchFn = fetch) {
   async function call(url, number, body) {
     let res;
     try {
-      res = await fetchFn(url, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
+      res = await fetchFn(url, { redirect:'error', method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
         headers: { authorization: `Bearer ${number.access_token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     } catch (e) { throw new SendError(`مفيش رد من Meta: ${e.message}`, { definite: false }); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new SendError(data.error?.message || `Meta HTTP ${res.status}`, { code: data.error?.code, definite: res.status < 500 });
+    if (!res.ok) throw new SendError(`Meta HTTP ${res.status} (${Number(data.error?.code)||0})`, { code: data.error?.code, definite: res.status < 500 });
     return data;
   }
   return {
+    async verify(number, version) {
+      const result = await call(`${BASE}/${version}/${number.waba_id}/phone_numbers?fields=id,display_phone_number&limit=100`, number);
+      return result.data?.some(n => n.id === number.phone_number_id && String(n.display_phone_number).replace(/\D/g, '') === number.phone);
+    },
     async send(number, version, to, message) {
       const data = await call(`${BASE}/${version}/${number.phone_number_id}/messages`, number, { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...message });
       return data.messages?.[0]?.id || '';
@@ -38,9 +42,9 @@ export function createWhatsApp(fetchFn = fetch) {
     // Finishes Meta's Embedded Signup: the short-lived code becomes a business token, and the app subscribes to the account.
     async signup({ version, appId, appSecret, code, wabaId }) {
       const get = async (url, init) => {
-        const res = await fetchFn(url, { signal: AbortSignal.timeout(20000), ...init });
+        const res = await fetchFn(url, { redirect:'error', signal: AbortSignal.timeout(20000), ...init });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error?.message || `Meta HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`Meta HTTP ${res.status} (${Number(data.error?.code)||0})`);
         return data;
       };
       const { access_token } = await get(`${BASE}/${version}/oauth/access_token?${new URLSearchParams({ client_id: appId, client_secret: appSecret, code })}`);

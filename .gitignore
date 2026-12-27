@@ -4,3 +4,11 @@ data/
 .env.*
 !.env.example
 .vercel/
+.wwebjs_auth/
+.wwebjs_cache/
+
+backups/
+*.cgbackup
+
+*.cg-lock/
+*.staging/
