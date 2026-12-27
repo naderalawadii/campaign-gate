@@ -130,6 +130,7 @@ async function demoApi(path, method, body) {
   if (root === 'llm') return { reply: rawId === 'preview' ? 'سؤال في محله. قبل ما أقترح حاجة: الفريق كام شخص، وبتقيسوا المتابعة إزاي؟' : 'تمام (رد تجريبي)' };
   if (root === 'numbers') {
     if (post && action === 'pause') { by('numbers', id).paused = body.paused; return {}; }
+    if (post && action === 'subscribe') return { ok: true };
     if (post) { if (!body.phone) throw new Error('رقم غلط'); db.numbers.push({ id: db.next++, label: body.label || body.phone, phone: body.phone, daily_cap: Math.min(Number(body.daily_cap) || 20, 50), paused: false, provider: body.provider }); return {}; }
     return clone(db.numbers.map(n => ({ ...n, sent_today: db.messages.filter(m => m.status === 'sent' && m.sent_at.slice(0, 10) === now.slice(0, 10) && by('enrollments', m.enrollment_id).number_id === n.id).length })));
   }

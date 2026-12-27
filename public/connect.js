@@ -119,8 +119,8 @@ function addNumber() {
   const label = input('', { placeholder: 'مثال: رقم المبيعات' }), phone = input('', { dir: 'ltr', placeholder: '01xxxxxxxxx' }), cap = input('20', { type: 'number', min: 1, max: 50 });
   const pnid = input('', { dir: 'ltr' }), waba = input('', { dir: 'ltr' }), access = input('', { type: 'password' });
   const save = close => btn('اربط الرقم', async () => {
-    await api('numbers', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
-    close(); toast('الرقم اتربط'); await render();
+    const saved = await api('numbers', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
+    close(); toast(saved.warning || 'الرقم اتربط'); await render();
   }, 'go', 'check', 'save-number');
   const options = [['manual', 'واتساب عادي أو Business', 'دقيقة واحدة. الأداة تفتح المحادثة والرسالة مكتوبة، وإنت تضغط إرسال من تليفونك أو WhatsApp Web.'],
     ['cloud', 'WhatsApp Cloud API الرسمي', 'إرسال فوري بعد الموافقة، والردود توصل لوحدها.'],
@@ -204,14 +204,15 @@ pages.settings = async () => {
   const owner = state.user?.role === 'owner';
   if (!owner) return [head('الإعدادات', 'المالك بس اللي يقدر يغير الأرقام والمفاتيح'), card(null, empty('مفيش إعدادات متاحة لصلاحيتك'))];
   const section = state.section || 'numbers';
-  const secret = input('', { type: 'password', placeholder: settings.wa_secret_saved ? 'محفوظ، سيبه فاضي' : '' }), verify = input(settings.wa_verify_token, { dir: 'ltr' });
+  const secret = input('', { type: 'password', placeholder: settings.wa_secret_saved ? 'محفوظ، سيبه فاضي' : '' }), verify = input(settings.wa_verify_token, { dir: 'ltr', autocomplete: 'off' });
   const cc = input(settings.country_code, { dir: 'ltr' }), tz = input(settings.timezone, { dir: 'ltr' }), booking = input(settings.booking_link, { dir: 'ltr' }), optout = input(settings.opt_out_line);
   const save = body => async () => { await api('settings', 'PUT', body()); toast('اتحفظ'); await render(); };
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   file.addEventListener('change', async () => { try { await save(() => ({}))(); await api('settings', 'PUT', { company_logo: await readLogo(file.files[0]) }); await render(); } catch (e) { toast(e.message); } });
   const body = {
     numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
-      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'))),
+      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'),
+      n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'))),
       !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
       card('استقبال الردود (Cloud API)', h('p', { class: 'muted' }, 'حط الرابط ده في إعدادات Webhook للتطبيق واشترك في حقل messages.'), h('p', { dir: 'ltr' }, (location.protocol === 'https:' ? location.origin : 'https://your-domain') + '/webhook'),
         h('div', { class: 'fields' }, field('Verify Token (كلمة تختارها)', verify), field('App Secret', secret)), btn('حفظ', save(() => ({ wa_verify_token: verify.value, wa_app_secret: secret.value })), 'go'))],

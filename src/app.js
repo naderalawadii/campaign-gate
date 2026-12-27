@@ -53,6 +53,11 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   const sync = createSync({ composio, db, settings });
   const viaComposio = composioSender(sync);
   const senderFor = number => number.provider === 'composio' ? viaComposio : whatsapp;
+  // Returns an Arabic warning when Meta refuses; the number stays saved and the owner can retry.
+  const subscribeReplies = async number => {
+    try { await whatsapp.subscribe(number, (await settings()).graph_version); return ''; }
+    catch (e) { return `الرقم اتحفظ، بس الاشتراك في استقبال الردود فشل: ${e.message}`; }
+  };
   const isApi = number => number.provider === 'cloud' || number.provider === 'composio';
 
   // Follow-ups on events: the built-in ones and whatever the owner added. A failure is logged and blocks nothing.
@@ -556,9 +561,16 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const old = await db.one('select * from numbers where phone=$1', [phone]);
       if (provider === 'composio' && !/^\d+$/.test(ids[0])) fail('اكتب Phone Number ID');
       if (provider === 'cloud' && (!/^\d+$/.test(ids[0]) || !/^\d+$/.test(ids[1]) || !(b.access_token || old?.access_token))) fail('الإرسال المباشر محتاج Phone Number ID و WABA ID و Access Token');
-      return publicNumber(await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,$4,$5,$6,$7)
+      const row = await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,$4,$5,$6,$7)
         on conflict(phone) do update set label=$1, daily_cap=$3, provider=$4, phone_number_id=$5, waba_id=$6, access_token=coalesce(nullif($7,''),numbers.access_token) returning *`,
-        [b.label || phone, phone, cap, provider, ...ids, b.access_token || '']));
+        [b.label || phone, phone, cap, provider, ...ids, b.access_token || '']);
+      const warning = provider === 'cloud' ? await subscribeReplies(row) : '';
+      return { ...publicNumber(row), ...(warning && { warning }) };
+    }],
+    ['POST', /^\/api\/numbers\/(\d+)\/subscribe$/, async ([id]) => {
+      const n = await db.one(`select * from numbers where id=$1 and provider='cloud'`, [id]) || fail('الرقم ده مش مربوط بـ Cloud API');
+      const warning = await subscribeReplies(n);
+      return warning ? fail(warning, 502) : { ok: true };
     }],
     ['GET', /^\/api\/templates\/(\d+)$/, async ([id]) => {
       const n = await db.one(`select * from numbers where id=$1 and provider in ('cloud','composio')`, [id]) || fail('الرقم ده مش مربوط للإرسال المباشر');

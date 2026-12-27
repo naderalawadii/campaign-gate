@@ -46,6 +46,10 @@ export function createWhatsApp(fetchFn = fetch) {
       if (!phone) throw new Error('مفيش رقم على الحساب ده');
       return { access_token, phone_number_id: phone.id, phone: String(phone.display_phone_number || '').replace(/\D/g, ''), name: phone.verified_name || '' };
     },
+    // Without this Meta keeps the account's incoming messages from reaching the app's webhook.
+    async subscribe(number, version) {
+      await call(`${BASE}/${version}/${number.waba_id}/subscribed_apps`, number, {});
+    },
     async quality(number, version) {
       return (await call(`${BASE}/${version}/${number.phone_number_id}?fields=quality_rating`, number)).quality_rating || '';
     }

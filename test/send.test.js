@@ -4,16 +4,19 @@ import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
-import { SendError } from '../src/whatsapp.js';
+import { SendError, createWhatsApp } from '../src/whatsapp.js';
 
 const token = 'test-token-123456';
 
 test('approve sends through the Cloud API, contacts are spread over numbers, replies arrive by signed webhook', async () => {
   const sent = [];
   let failNext = null;
+  const subscribed = [];
+  let refuseSubscribe = false;
   const whatsapp = {
     quality: async () => 'GREEN',
     templates: async () => [],
+    subscribe: async number => { if (refuseSubscribe) throw new Error('missing permission'); subscribed.push(number.phone); },
     send: async (number, version, to, message) => {
       if (failNext) { const e = failNext; failNext = null; throw e; }
       sent.push({ from: number.phone, to, message }); return `wamid.${sent.length}`;
@@ -35,6 +38,13 @@ test('approve sends through the Cloud API, contacts are spread over numbers, rep
     assert.strictEqual(r.data.access_token, undefined);
   }
   assert.ok((await call('numbers')).data.every(n => !('access_token' in n) && n.token_saved));
+  // Linking by hand subscribes the app to the account's replies; a refusal is reported and can be retried.
+  assert.deepStrictEqual(subscribed, ['201000000001', '201000000002']);
+  refuseSubscribe = true;
+  assert.strictEqual((await call('numbers/1/subscribe', 'POST', {})).status, 502);
+  assert.match((await call('numbers', 'POST', { phone: '01000000001', provider: 'cloud', phone_number_id: '111', waba_id: '9' })).data.warning, /missing permission/);
+  refuseSubscribe = false;
+  assert.strictEqual((await call('numbers/1/subscribe', 'POST', {})).status, 200);
   await call('contacts/import', 'POST', { csv: 'phone,name,consent_source,consent_date\n' + [1, 2, 3, 4].map(i => `0101111111${i},عميل${i},فورم,2026-12-01`).join('\n') });
   const c = (await call('campaigns', 'POST', { name: 'x', goal: 'حجز', number_ids: [1, 2] })).data;
   await call(`campaigns/${c.id}/enroll`, 'POST', {});
@@ -78,4 +88,11 @@ test('approve sends through the Cloud API, contacts are spread over numbers, rep
   assert.strictEqual(sent[1].message.type, 'text');
   assert.strictEqual(sent[1].from, sent[0].from);
   server.close();
+});
+
+test('subscribing posts to the account with the number token', async () => {
+  const calls = [];
+  const wa = createWhatsApp(async (url, init) => { calls.push([url, init.method, init.headers.authorization]); return { ok: true, json: async () => ({ success: true }) }; });
+  await wa.subscribe({ waba_id: '9', access_token: 't' }, 'v27.0');
+  assert.deepStrictEqual(calls, [['https://graph.facebook.com/v27.0/9/subscribed_apps', 'POST', 'Bearer t']]);
 });

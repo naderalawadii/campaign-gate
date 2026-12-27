@@ -56,7 +56,8 @@ function btn(label, fn, cls = '', ic, tour) {
   } }, ic && icon(ic), label);
 }
 const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
-const input = (value = '', attrs = {}) => { const el = h('input', attrs); el.value = value ?? ''; return el; };
+// Secret fields must not be filled with the saved login password, so browsers are told these are new values.
+const input = (value = '', attrs = {}) => { const el = h('input', attrs.type === 'password' ? { autocomplete: 'new-password', ...attrs } : attrs); el.value = value ?? ''; return el; };
 const area = (value = '', attrs = {}) => { const el = h('textarea', attrs); el.value = value ?? ''; return el; };
 const select = (options, value) => { const el = h('select', {}, options.map(([v, l]) => h('option', { value: v }, l))); if (value !== undefined) el.value = value; return el; };
 const card = (title, ...kids) => h('section', { class: 'card' }, title && h('h2', {}, title), kids);
