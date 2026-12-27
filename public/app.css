@@ -294,3 +294,18 @@ body.modal-open{overflow:hidden}
 :root.device-phone .inbox.mobile-thread-open>.pane:first-child{display:none}
 :root.device-phone .inbox.mobile-thread-open .thread{display:flex}
 :root.device-phone .mobile-thread-top{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid var(--line)}
+
+/* Force the same native-sized controls on real phones that request a desktop viewport. */
+:root.device-phone .tabbtn{border:0;border-radius:12px;background:none;color:var(--muted);
+  font-size:11px;cursor:pointer;position:relative;padding:6px 2px}
+:root.device-phone .tabbtn.on{background:var(--hi);color:var(--hi-text);font-weight:700}
+:root.device-phone .tabbtn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+:root.device-phone .tabbtn i{position:absolute;top:0;inset-inline-start:52%;border-radius:999px;
+ background:var(--mint);color:var(--charcoal);padding:0 6px;font-size:10px;font-style:normal}
+:root.device-phone .inbox{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 225px);min-height:360px}
+:root.device-phone .inbox .pane{max-height:none}
+:root.device-phone .inbox .details{display:none}
+:root.device-phone .top .actions{flex-wrap:wrap}
+:root.device-phone .fields{grid-template-columns:minmax(0,1fr)}
+:root.device-phone .two{grid-template-columns:minmax(0,1fr)}
+:root.device-phone input,:root.device-phone select,:root.device-phone textarea{font-size:16px}
