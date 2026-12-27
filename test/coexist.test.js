@@ -53,4 +53,7 @@ test('a Business app number syncs old chats only on request, and phone replies s
   [conv] = (await call('conversations')).data;
   assert.deepStrictEqual([conv.status, conv.last_message], ['sent', 'معلش، أهو']);
   assert.strictEqual(sent.length, 0);
+
+  whatsapp.signup = async () => ({ access_token: 'biz', phone_number_id: '777', phone: '201000000777', name: 'x', on_biz_app: false });
+  assert.match((await call('signup/finish', 'POST', { code: 'c', waba_id: '42' })).data.warning, /Register/);
 });

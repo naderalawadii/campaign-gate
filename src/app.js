@@ -493,10 +493,10 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       const row = await db.one(`insert into numbers(label,phone,daily_cap,provider,phone_number_id,waba_id,access_token) values($1,$2,$3,'cloud',$4,$5,$6)
         on conflict(phone) do update set provider='cloud', phone_number_id=$4, waba_id=$5, access_token=$6 returning *`, [b.label || n.name || n.phone, n.phone, cap, n.phone_number_id, b.waba_id, n.access_token]);
       // Old chats come only when the person asks for them; by default only new messages arrive.
-      let warning = '';
-      if (b.sync_history === true) {
-        if (!n.on_biz_app) warning = 'الرقم مش على تطبيق WhatsApp Business، فمفيش محادثات قديمة تتزامن';
-        else try {
+      let warning = n.on_biz_app === false
+        ? 'الرقم اتضاف، بس مش على تطبيق WhatsApp Business: مفيش محادثات تتزامن، ومش هيبعت قبل ما يتسجل (Register) في WhatsApp Manager' : '';
+      if (b.sync_history === true && n.on_biz_app) {
+        try {
           for (const type of ['smb_app_state_sync', 'history']) await whatsapp.syncApp(row, s.graph_version, type);
           await db.query("update numbers set sync_status='requested' where id=$1", [row.id]);
           row.sync_status = 'requested';
