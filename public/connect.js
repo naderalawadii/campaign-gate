@@ -150,10 +150,18 @@ function addNumber() {
     const saved = await api(owner ? 'numbers' : 'my-cloud', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
     close(); toast(saved.warning || caption('الرقم اتربط')); await render();
   }, 'go', 'check', 'save-number');
-  const options = [['linked',caption('واتساب عادي بـ QR'),caption('ربط غير رسمي من الموقع. استقبال وإرسال من غير نسخ ولصق.')],['manual', caption('واتساب عادي أو Business'), 'دقيقة واحدة. الأداة تفتح المحادثة والرسالة مكتوبة، وإنت تضغط إرسال من تليفونك أو WhatsApp Web.'],
-    ['cloud', caption('WhatsApp Cloud API الرسمي'), 'إرسال فوري بعد الموافقة، والردود توصل لوحدها.'],
-    ['qr', caption('ربط رقم Business بـ QR'), 'تسجيل Meta الرسمي: تمسح الكود من تطبيق WhatsApp Business والرقم يفضل شغال عليه.'],
-    ['composio', caption('عن طريق Composio'), 'لو حساب WhatsApp Business مربوط في Composio.']].filter(([mode]) => mode==='linked' ? !state.demo : owner || mode==='cloud');
+  const options = [
+    ['cloud',tr('WhatsApp Cloud API الرسمي','Official WhatsApp Cloud API'),
+      tr('إرسال واستقبال رسمي من Meta. يحتاج حساب Business ومفاتيح API.','Official Meta messaging; requires a Business account and API credentials.')],
+    ['linked',tr('واتساب عادي أو Business — QR غير رسمي','Personal or Business app — unofficial QR'),
+      tr('ربط أجهزة WhatsApp Web. يحتاج Worker دائم على الجهاز أو VPS وقد يعرّض الرقم للتقييد.','WhatsApp Web pairing. Requires a persistent local/VPS worker; restrictions remain possible.')],
+    ['qr',tr('WhatsApp Business App عبر Meta','WhatsApp Business App via Meta'),
+      tr('تسجيل Meta الرسمي باستخدام Embedded Signup، للحسابات المؤهلة فقط.','Official Meta Embedded Signup for eligible accounts.')],
+    ['manual',tr('تشغيل يدوي بدون API','Manual, no API'),
+      tr('جهّز الرسالة وافتح واتساب لإرسالها يدويًا.','Prepare a message and open WhatsApp to send it yourself.')],
+    ['composio',tr('Composio Integration','Composio Integration'),
+      tr('استخدم حسابك المتصل بـ Composio.','Use your own connected Composio account.')]]
+    .filter(([option]) => option==='linked' ? !state.demo : owner || option==='cloud');
   let close;
   const paint = () => {
     const common = h('div', { class: 'fields' }, field(caption('اسم الرقم'), label), field(caption('رقم الواتساب'), phone), owner ? field('محادثات جديدة في اليوم (حتى 50)',cap) : tag('حد الرقم 10 محادثات جديدة يوميًا'));
@@ -272,12 +280,15 @@ pages.settings = async () => {
 
 // Only the current sender can fetch their short-lived QR. Stop polling when the drawer closes.
 function linkedPanel() {
-  const panel = h('div',{class:'stack'});
+  const panel = h('div',{class:'stack'},h('p',{class:'muted'},tr('جاري فحص حالة الربط…','Checking QR service…')));
   const consent = input('',{type:'checkbox'});
   const choice=select([1,2,3,4].map(i=>[String(i),tr('جلسة ','Session ')+i]),'1');
   choice.onchange=()=>{clearTimeout(timer);consent.checked=false;panel.replaceChildren();refresh().catch(()=>{});};
   const box=h('div',{class:'stack'},field(tr('رقم الجلسة','Session slot'),choice),panel);
-  const states = { disabled:caption('خدمة الربط محتاجة إعداد من مسؤول السيرفر.'), off:caption('مش مربوط'), pending:caption('جاري تجهيز الجلسة على السيرفر…'),
+  const states = {
+    disabled:tr('ربط QR غير مُعد على الاستضافة الحالية','QR is not configured on this host'),
+    worker_offline:tr('خدمة WhatsApp QR غير متصلة','The WhatsApp QR worker is offline'),
+    off:caption('مش مربوط'), pending:caption('جاري تجهيز الجلسة على السيرفر…'),
     qr:caption('افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز. امسح الكود من موبايلك.'), ready:caption('متصل'), offline:caption('خدمة الربط غير متاحة حاليًا'),
     failed:caption('فشل الربط. تأكد إن الرقم مش مربوط بحساب تاني وراجع الأجهزة المرتبطة.'), expired:caption('انتهت مهلة الربط'), closing:caption('جاري فصل الجهاز…') };
   let timer;
@@ -295,8 +306,23 @@ function linkedPanel() {
     if (!panel.isConnected) return;
     if (waiting && ['ready','off'].includes(r.state)) { toast(states[r.state]); await render(); return; }
     const start = ['off','failed','expired'].includes(r.state);
-    panel.replaceChildren(h('p',{},states[r.state] || '',r.state==='ready' && '  +'+r.phone));
-    if (r.state==='disabled') return;
+    panel.replaceChildren(h('div',{class:'qr-state'+(['disabled','worker_offline','failed','offline'].includes(r.state)?' warn':'')},
+      states[r.state] || tr('حالة غير معروفة','Unknown status'),
+      r.state==='ready' && '  +'+r.phone));
+    if (['disabled','worker_offline'].includes(r.state)) {
+      panel.append(h('section',{class:'qr-setup-help'},
+        h('h3',{},tr('إزاي تفعّل الربط على نسختك؟','How to enable QR pairing')),
+        h('p',{class:'muted'},tr('لو التطبيق على Vercel، الموقع وحده مش كفاية. لازم خدمة Worker شغالة على جهاز دائم أو VPS. مفيش QR حقيقي قبل إعدادها.',
+          'On Vercel, the website alone cannot pair WhatsApp. A persistent local/VPS worker must run first.')),
+        h('ol',{},
+          h('li',{},tr('شغّل Worker باستخدام Node.js 24 وChrome/Chromium على سيرفر دائم.','Run the worker with Node.js 24 and Chrome/Chromium on an always-on host.')),
+          h('li',{},tr('استخدم نفس قاعدة PostgreSQL ونفس DATA_KEY في اللوحة والـ Worker.','Use the same PostgreSQL database and DATA_KEY for the app and worker.')),
+          h('li',{},tr('عيّن LINKED_KEY عشوائي واحد في اللوحة والـ Worker ثم أعد تشغيلهما.','Set the same randomly generated LINKED_KEY on both and restart them.'))),
+        h('a',{href:'https://github.com/naderalawadii/campaign-gate/blob/main/docs/WHATSAPP.md',target:'_blank',rel:'noopener noreferrer'},
+          tr('دليل إعداد Worker بالتفصيل','Full QR worker setup guide'))),
+        btn(tr('إعادة فحص الاتصال','Check again'),()=>refresh(),'sm'));
+      return;
+    }
     if (start) panel.append(h('p',{class:'muted'},caption('ربط غير رسمي ممكن يسبب تقييد الرقم أو حظره. استخدم رقم شغل مخصص. السيرفر بيحتفظ بالجلسة ويستقبل المحادثات الفردية الجديدة. بيانات العملاء بتدخل سجل الفريق، والنصوص ممكن تروح لمزوّد الذكاء الاصطناعي لتجهيز الرد.')),
       h('label',{class:'row'},consent,caption('أنا صاحب الرقم أو مفوّض بربطه وموافق على معالجة الرسائل والمخاطر.')),
       btn(caption('اعرض QR على جهاز خاص'),()=>action('pair'),'go'));

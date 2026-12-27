@@ -44,6 +44,11 @@ test('client isolation, private settings, direct exports, session slots and role
     await call(w,'contacts',{phone:'01000000002'},sessions[1-i],401);
   }
   assert.match((await db.one("select value as raw from settings where key='llm_api_key'")).raw,/^vault1\./);
+  // Simulate a healthy worker per workspace. Without the heartbeat pairing returns 503.
+  for (const w of ['', 'client-b']) {
+    const scoped = w ? await db.workspace(w) : db;
+    await scoped.query('insert into linked_worker_status(id,seen_at) values(1,now())');
+  }
   for (const slot of [1,2]) {
     await call('','linked/'+slot,{action:'pair',accept:true});
     await db.query("update linked_slots set phone=$1,state='ready',seen_at=now() where slot=$2",['20100000000'+slot,slot]);
