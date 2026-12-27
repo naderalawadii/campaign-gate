@@ -81,3 +81,27 @@ test('full flow: import, draft, approve, send, reply, opt-out', async () => {
     assert.equal((await call('campaigns')).data[0].status, 'paused');
   } finally { server.close(); }
 });
+
+test('drafts can be requested one at a time, moving past people who are skipped', async () => {
+  const db = await openDb({ url: '', dataDir: 'memory' }), token = 'test-token-123456';
+  let calls = 0;
+  const server = createServer(createApp({ db, token, llm: async () => { calls++; return 'صباح الخير، معاك نادر من إنيجما.'; }, now: () => new Date('2026-12-27T10:00:00Z') }));
+  await new Promise(r => server.listen(0, r));
+  const post = async (path, body = {}) => (await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json();
+  try {
+    const num = await post('numbers', { label: 'A', phone: '01011111111' });
+    await post('contacts/import', { csv: 'phone,name,consent_source,consent_date\n01022222222,أ,فورم,2026-12-01\n01033333333,ب,فورم,2026-12-01\n01044444444,ج,فورم,2026-12-01' });
+    const c = await post('campaigns', { name: 'c', goal: 'اجتماع', number_id: num.id });
+    await post(`campaigns/${c.id}/enroll`); await post(`campaigns/${c.id}/status`, { status: 'active' });
+    await db.query("update contacts set opted_out=true where phone='201022222222'");
+    const results = [];
+    for (;;) {
+      const batch = (await post(`campaigns/${c.id}/draft`, { limit: 1, tried: results.map(r => r.enrollmentId) })).results;
+      if (!batch.length) break;
+      assert.equal(batch.length, 1); results.push(batch[0]);
+      assert.ok(results.length <= 3, 'the same person came back twice');
+    }
+    assert.equal(results.length, 3); assert.equal(results.filter(r => r.messageId).length, 2); assert.equal(calls, 2);
+    assert.deepEqual((await post(`campaigns/${c.id}/draft`, { limit: 1, tried: ['x', null] })).results.length, 1);
+  } finally { server.close(); await db.close?.(); }
+});

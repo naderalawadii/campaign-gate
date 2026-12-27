@@ -213,7 +213,7 @@ async function demoApi(path, method, body) {
       add.forEach((x, i) => db.enrollments.push({ id: db.next++, campaign_id: id, contact_id: x.id, status: 'pending', number_id: pool[i % pool.length] }));
       return { added: add.length, excluded };
     }
-    if (action === 'draft') return { results: db.enrollments.filter(e => e.campaign_id === id && e.status === 'pending').slice(0, 5).map(draft) };
+    if (action === 'draft') return { results: db.enrollments.filter(e => e.campaign_id === id && e.status === 'pending' && !(body.tried || []).includes(e.id)).slice(0, body.limit || 5).map(e => ({ enrollmentId: e.id, ...draft(e) })) };
     return clone(c);
   }
   if (root === 'queue') return db.messages.filter(m => m.status === 'draft' || m.status === 'approved').map(m => { const e = by('enrollments', m.enrollment_id), c = by('contacts', e.contact_id), k = by('campaigns', e.campaign_id);

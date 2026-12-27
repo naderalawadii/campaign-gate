@@ -1066,8 +1066,10 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['POST', /^\/api\/campaigns\/(\d+)\/draft$/, async ([id], b) => {
       const limit = Math.max(1, Math.min(Number(b.limit) || 5, 10));
+      // People the caller has already tried, so asking for one at a time never returns the same skipped person.
+      const tried = (Array.isArray(b.tried) ? b.tried : []).map(Number).filter(Number.isSafeInteger).slice(0, 100);
       const due = await db.query(`select e.id from enrollments e where campaign_id=$1 and status in ('pending','sent')
-        and (last_out_at is null or last_out_at < $3::timestamptz - interval '72 hours') order by last_out_at nulls first, id limit $2`, [id, limit, now().toISOString()]);
+        and (last_out_at is null or last_out_at < $3::timestamptz - interval '72 hours') and not (id = any($4::int[])) order by last_out_at nulls first, id limit $2`, [id, limit, now().toISOString(), tried]);
       const results = [];
       for (const e of due) results.push(await draftFor(e.id));
       return { results };

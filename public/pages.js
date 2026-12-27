@@ -214,8 +214,19 @@ function removeCampaign(c) {
 }
 
 async function draftBatch(id) {
-  const { results } = await api(`campaigns/${id}/draft`, 'POST', { limit: 5 });
+  // One request per message: a slow model would otherwise run past the host's time limit for a single request.
+  const results = [];
+  let failed = '';
+  for (let n = 1; n <= 5; n++) {
+    toast(tr(`بنكتب المسودة ${n} من 5...`, `Writing draft ${n} of 5...`));
+    try {
+      const [r] = (await api(`campaigns/${id}/draft`, 'POST', { limit: 1, tried: results.map(x => x.enrollmentId) })).results;
+      if (!r) break;
+      results.push(r);
+    } catch (e) { failed = e.message; break; }
+  }
   const ready = results.filter(r => r.messageId).length;
+  if (failed) { toast(ready ? tr(`${ready} مسودات جاهزة، ووقفنا عند اللي بعدها: ${failed}`, `${ready} drafts ready, then it stopped: ${failed}`) : failed); if (ready) await go('queue'); return; }
   toast(ready ? `${ready} مسودات جاهزة للموافقة` : [...new Set(results.flatMap(r => r.skipped || []))].join('، ') || caption('مفيش عملاء مستحقين دلوقتي'));
   if (ready) await go('queue');
 }
