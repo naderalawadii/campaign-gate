@@ -94,7 +94,9 @@ function checkOutbound({ contact, campaignSentToday, now, timeZone, conditions }
 export function checkSend({ contact, campaign, enrollment, number, sentToday, campaignSentToday = 0, isReply, now = new Date(), timeZone }) {
   const reasons = [];
   if (contact.opted_out) reasons.push('العميل طلب الإيقاف');
-  if (!hasConsent(contact)) reasons.push('مفيش موافقة موثقة (المصدر والتاريخ)');
+  // Someone who wrote first may be answered for 24 hours: their own recorded message is the basis. It never counts as campaign consent.
+  const answering = campaign.type === 'inbound' && isReply && Boolean(enrollment.last_in_at) && now - new Date(enrollment.last_in_at) < 24 * 36e5;
+  if (!answering && !hasConsent(contact)) reasons.push('مفيش موافقة موثقة (المصدر والتاريخ)');
   if (campaign.status !== 'active') reasons.push('الحملة مش مفعلة');
   if (number.paused) reasons.push('الرقم موقوف');
   if (contact.number_id && contact.number_id !== number.id) reasons.push('العميل مرتبط برقم تاني، ومفيش تدوير أرقام');

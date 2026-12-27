@@ -130,7 +130,8 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
 
   async function checkHealth(campaignId) {
     const c = await db.one('select * from campaigns where id=$1', [campaignId]);
-    if (c.status !== 'active') return;
+    // Pausing the inbox would only leave people who wrote to us unanswered.
+    if (c.status !== 'active' || c.type === 'inbound') return;
     const h = await db.one(
       `select count(*) filter (where e.last_out_at is not null)::int contacted, count(*) filter (where e.last_in_at is not null)::int replied,
        count(*) filter (where k.opted_out and k.opted_out_at >= $2)::int "optedOut", count(*) filter (where e.status='blocked')::int blocked
@@ -253,7 +254,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   }
 
   // A customer's message, pasted by the user or delivered by Meta's webhook.
-  async function receive(id, text, waId = '') {
+  async function receive(id, text, waId = '', { autoDraft = true } = {}) {
     const ctx = await context(id);
     await db.query(`update messages set status='rejected' where enrollment_id=$1 and status in ('draft','approved')`, [id]);
     await db.query(`insert into messages(enrollment_id,direction,body,status,wa_id) values($1,'in',$2,'received',$3)`, [id, text, waId]);
@@ -266,8 +267,22 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       return { optedOut: true };
     }
     await notify('reply', { enrollmentId: Number(id) });
-    if (guard.wantsHuman(text)) { await notify('handoff_needed', { enrollmentId: Number(id) }); return { handoff: true }; }
+    if (!autoDraft || guard.wantsHuman(text)) { await notify('handoff_needed', { enrollmentId: Number(id) }); return { handoff: true }; }
     return draftFor(Number(id));
+  }
+
+  // The conversation of someone who wrote first. One hidden inbox campaign per number holds them.
+  async function inboxConversation(number, from, name) {
+    let contact = await db.one('select * from contacts where phone=$1', [from]);
+    if (!contact) {
+      await addLead(from, { name, source_type: 'Inbound', source_channel: 'رسالة واتساب' });
+      contact = await db.one('select * from contacts where phone=$1', [from]);
+    }
+    await db.query(`insert into campaigns(name,goal,number_id,status,type) select 'رسائل واردة','افهم طلب العميل ورد عليه، واعرض اجتماع لو ظهر اهتمام',$1::int,'active','inbound'
+      where not exists (select 1 from campaigns where type='inbound' and number_id=$1::int)`, [number.id]);
+    const inbox = await db.one(`select id from campaigns where type='inbound' and number_id=$1 order by id limit 1`, [number.id]);
+    await db.query('insert into enrollments(campaign_id,contact_id,number_id) values($1,$2,$3) on conflict do nothing', [inbox.id, contact.id, number.id]);
+    return db.one('select id from enrollments where campaign_id=$1 and contact_id=$2', [inbox.id, contact.id]);
   }
 
   async function onWebhook(payload) {
@@ -284,13 +299,19 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       for (const msg of v.messages || []) {
         if (await db.one('select 1 from messages where wa_id=$1', [msg.id])) continue; // Meta redelivers
         const number = await db.one('select * from numbers where phone_number_id=$1', [v.metadata?.phone_number_id || '']);
-        const contact = await db.one('select * from contacts where phone=$1', [msg.from]);
         const text = msg.text?.body || msg.button?.text || msg.interactive?.button_reply?.title || '';
-        const enrollment = contact && number && await db.one(`select e.id from enrollments e join campaigns c on c.id=e.campaign_id
-          where e.contact_id=$1 and coalesce(e.number_id,c.number_id)=$2 and e.last_out_at is not null order by e.last_out_at desc limit 1`, [contact.id, number.id]);
-        if (enrollment && text) { await receive(enrollment.id, text, msg.id); continue; }
-        if (contact && guard.isOptOut(text)) await db.query('update contacts set opted_out=true, opted_out_at=$2 where id=$1', [contact.id, now().toISOString()]);
-        await notify('inbound_needs_you', { from: msg.from, type: msg.type, text: text.slice(0, 300) });
+        const media = { image: 'صورة', audio: 'رسالة صوتية', video: 'فيديو', document: 'ملف', sticker: 'ستيكر', location: 'موقع', contacts: 'جهة اتصال' }[msg.type];
+        const from = /^\d{7,15}$/.test(msg.from || '') ? msg.from : '';
+        if (!number || !from || !(text || media)) {
+          await notify('inbound_needs_you', { from: msg.from, type: msg.type, text: text.slice(0, 300) });
+          continue;
+        }
+        const enrollment = await db.one(`select e.id from enrollments e join campaigns c on c.id=e.campaign_id join contacts k on k.id=e.contact_id
+          where k.phone=$1 and coalesce(e.number_id,c.number_id)=$2 and e.last_out_at is not null and c.type<>'inbound' order by e.last_out_at desc limit 1`, [from, number.id])
+          || await inboxConversation(number, from, v.contacts?.find(c => c.wa_id === msg.from)?.profile?.name || '');
+        // The message is saved first; a model error must not make Meta redeliver it.
+        try { await receive(enrollment.id, text || `[العميل بعت ${media}]`, msg.id, { autoDraft: Boolean(text) }); }
+        catch (e) { await db.log('draft_failed', { enrollmentId: enrollment.id, error: e.message }); }
       }
     }
   }
@@ -613,7 +634,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/campaigns$/, () => db.query(`select c.*, count(e.id)::int enrolled,
       count(e.id) filter (where e.last_out_at is not null)::int contacted, count(e.id) filter (where e.last_in_at is not null)::int replied,
-      count(e.id) filter (where e.status='won')::int won from campaigns c left join enrollments e on e.campaign_id=c.id group by c.id order by c.id desc`)],
+      count(e.id) filter (where e.status='won')::int won from campaigns c left join enrollments e on e.campaign_id=c.id where c.type<>'inbound' group by c.id order by c.id desc`)],
     ['POST', /^\/api\/campaigns$/, async (_, b) => {
       if (!b.name?.trim() || !b.goal?.trim()) fail('اسم الحملة والهدف مطلوبين');
       const numberIds = [...new Set((Array.isArray(b.number_ids) && b.number_ids.length ? b.number_ids : [b.number_id]).map(Number))];
@@ -667,7 +688,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       // Each contact gets one number and keeps it. New ones go to the number with the most room for its daily limit.
       const ids = JSON.parse(c.number_ids || '[]'), pool = ids.length ? ids : [c.number_id];
       const numbers = await db.query(`select n.id, n.daily_cap, n.paused, (select count(*)::int from enrollments e join campaigns k on k.id=e.campaign_id
-        where coalesce(e.number_id,k.number_id)=n.id and e.status not in ('won','lost','blocked')) load from numbers n`);
+        where coalesce(e.number_id,k.number_id)=n.id and k.type<>'inbound' and e.status not in ('won','lost','blocked')) load from numbers n`);
       const active = numbers.filter(n => pool.includes(n.id) && !n.paused);
       let added = 0, otherNumber = 0;
       for (const p of fit) {
@@ -675,7 +696,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         if (!number) { otherNumber++; continue; }
         // A contact is in one open conversation at a time.
         const r = await db.query(`insert into enrollments(campaign_id,contact_id,number_id) select $1,$2,$3 where not exists
-          (select 1 from enrollments where contact_id=$2 and status not in ('won','lost','blocked')) on conflict do nothing returning id`, [id, p.id, number.id]);
+          (select 1 from enrollments x join campaigns y on y.id=x.campaign_id where x.contact_id=$2 and y.type<>'inbound' and x.status not in ('won','lost','blocked')) on conflict do nothing returning id`, [id, p.id, number.id]);
         added += r.length; number.load += r.length;
       }
       return { added, excluded, otherNumber };
@@ -716,14 +737,24 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['POST', /^\/api\/messages\/(\d+)\/reject$/, async ([id]) => {
       const m = await db.one(`update messages set status='rejected' where id=$1 and status in ('draft','approved','unconfirmed') returning enrollment_id`, [id]) || fail('الرسالة مش موجودة', 404);
-      await db.query(`update enrollments set status=case when last_out_at is null then 'pending' else 'sent' end where id=$1 and status='drafted'`, [m.enrollment_id]);
+      await db.query(`update enrollments set status=case when last_in_at is not null and (last_out_at is null or last_in_at>last_out_at) then 'replied' when last_out_at is null then 'pending' else 'sent' end where id=$1 and status='drafted'`, [m.enrollment_id]);
       return { ok: true };
     }],
     ['GET', /^\/api\/conversations$/, () => db.query(`select e.id, e.status, e.last_in_at, k.id contact_id, k.name, k.company, k.phone, k.opted_out, c.name campaign,
       (select body from messages where enrollment_id=e.id and status in ('sent','received') order by id desc limit 1) last_message
-      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id where e.last_out_at is not null order by coalesce(e.last_in_at,e.last_out_at) desc limit 300`)],
+      from enrollments e join contacts k on k.id=e.contact_id join campaigns c on c.id=e.campaign_id where e.last_out_at is not null or e.last_in_at is not null order by coalesce(e.last_in_at,e.last_out_at) desc limit 300`)],
     ['POST', /^\/api\/conversations\/(\d+)\/reply$/, async ([id], b) => {
       return receive(id, String(b.text || '').trim() || fail('الصق رد العميل'));
+    }],
+    // A person's own words. They still wait for approval like any draft.
+    ['POST', /^\/api\/conversations\/(\d+)\/compose$/, async ([id], b) => {
+      const body = String(b.text || '').trim() || fail('اكتب ردك');
+      const ctx = await context(id);
+      const reasons = [...await gate(ctx, await settings()), ...guard.checkContent(body)];
+      if (needsTemplate(ctx)) reasons.push('نافذة 24 ساعة مقفولة: لازم قالب معتمد');
+      if (await db.one(`select 1 from messages where enrollment_id=$1 and ${PENDING}`, [id])) reasons.push('فيه مسودة مستنية');
+      if (reasons.length) fail(reasons.join('، '), 422);
+      return { messageId: await saveDraft(Number(id), body, false, 'text') };
     }],
     // Retry after a model error without recording the customer's reply twice.
     ['POST', /^\/api\/conversations\/(\d+)\/draft$/, ([id]) => draftFor(Number(id))],

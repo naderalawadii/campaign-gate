@@ -1,6 +1,6 @@
 const EVENT = { import: 'استيراد عملاء', reply: 'رد من عميل', opt_out: 'طلب إيقاف', handoff_needed: 'محتاج تدخلك', goal_reached: 'تحقق الهدف',
   lost: 'محادثة اتقفلت', blocked: 'بلوك أو بلاغ', campaign_auto_paused: 'الحماية وقفت حملة', webhook_error: 'مشكلة في Webhook',
-  send_failed: 'رسالة ما اتبعتتش', number_auto_paused: 'الحماية وقفت رقم', inbound_needs_you: 'رسالة محتاجاك', meeting_booked: 'اجتماع اتحجز', sync_error: 'مشكلة في المزامنة' };
+  send_failed: 'رسالة ما اتبعتتش', number_auto_paused: 'الحماية وقفت رقم', inbound_needs_you: 'رسالة محتاجاك', draft_failed: 'الوكيل ما قدرش يجهز رد', meeting_booked: 'اجتماع اتحجز', sync_error: 'مشكلة في المزامنة' };
 
 const NS = 'http://www.w3.org/2000/svg';
 function s(tagName, attrs = {}, ...kids) {

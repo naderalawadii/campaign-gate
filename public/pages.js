@@ -75,7 +75,10 @@ pages.inbox = async () => {
     h('div', { class: 'chips' }, Object.entries(filters).map(([k, [label]]) => h('button', { class: 'chip' + ((state.filter || 'all') === k ? ' on' : ''), onclick: () => go('inbox', { filter: k }) }, label))));
   if (!current) return [title, card(null, empty('مفيش محادثات هنا. أول ما تبعت رسالة هتظهر.', btn('طابور الموافقات', () => go('queue'), 'go')))];
   const d = await api(`conversations/${current.id}`);
-  const reply = area('', { placeholder: 'الصق رد العميل هنا', 'data-tour': 'reply' });
+  const inbound = d.campaign.type === 'inbound';
+  const reply = area('', { placeholder: inbound ? 'اكتب ردك هنا' : 'الصق رد العميل هنا', 'data-tour': 'reply' });
+  const suggest = async () => { const r = await api(`conversations/${current.id}/draft`, 'POST', {}); toast(r.messageId ? 'جاهزة للموافقة' : (r.skipped || ['محتاج رد منك']).join('، ')); await render(); };
+  const compose = async () => { await api(`conversations/${current.id}/compose`, 'POST', { text: reply.value }); toast('جاهزة للموافقة'); await render(); };
   const outcome = (label, value) => btn(label, async () => { await api(`conversations/${current.id}/outcome`, 'POST', { outcome: value }); await render(); }, 'sm');
   const record = async () => {
     const r = await api(`conversations/${current.id}/reply`, 'POST', { text: reply.value });
@@ -88,9 +91,10 @@ pages.inbox = async () => {
     h('div', { class: 'pane thread' },
       h('div', { class: 'msgs' }, d.messages.map(m => h('div', { class: 'bubble ' + m.direction }, m.body))),
       h('div', { class: 'composer' }, d.contact.opted_out ? tag('العميل طلب الإيقاف: المحادثة مقفولة', 'warn') : d.draft ? approval(d.draft, render) : [reply,
-        h('div', { class: 'row' }, btn('سجل الرد وجهز الإجابة', record, 'go', 'spark', 'record'),
-          btn('أعد التجهيز', async () => { const r = await api(`conversations/${current.id}/draft`, 'POST', {}); toast(r.messageId ? 'جاهزة للموافقة' : (r.skipped || ['محتاج رد منك']).join('، ')); await render(); }))])),
+        h('div', { class: 'row' }, inbound ? btn('جهز ردي للموافقة', compose, 'go', 'check') : btn('سجل الرد وجهز الإجابة', record, 'go', 'spark', 'record'),
+          btn(inbound ? 'خلي الوكيل يقترح' : 'أعد التجهيز', suggest))])),
     h('aside', { class: 'pane details' }, h('b', {}, d.contact.name || d.contact.phone), h('div', { class: 'muted' }, d.contact.company),
+      inbound && h('p', { class: 'muted' }, 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
       h('dl', {}, [['الرقم', d.contact.phone], ['المسمى', d.contact.title], ['الحملة', d.campaign.name], ['من رقم', d.number.label], ['مصدر الموافقة', d.contact.consent_source], ['تاريخ الموافقة', d.contact.consent_date], ['ملاحظات', d.contact.notes]]
         .filter(x => x[1]).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('div', { style: 'margin-top:14px' }, btn('احجز اجتماع', () => bookMeeting(current.id, d.contact), 'go sm', null, 'meeting')),
