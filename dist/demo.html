@@ -132,6 +132,26 @@ ol{padding-inline-start:20px;margin-bottom:12px}
 .two.people{margin:0;grid-template-columns:minmax(0,3fr) minmax(0,1fr)}.conv span.avatar{display:grid;color:var(--charcoal)}
 @media(max-width:1100px){.two.people{grid-template-columns:minmax(0,1fr)}}
 .profile .row>*{min-width:0;overflow-wrap:anywhere}
+
+/* phones and installed app */
+.tabbar{display:none}
+.side,.main{padding-top:max(16px,env(safe-area-inset-top))}
+@media(max-width:760px){
+  .side{display:none}
+  .main{padding:max(16px,env(safe-area-inset-top)) 14px calc(150px + env(safe-area-inset-bottom))}
+  .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;inset-inline:0;bottom:0;z-index:15;background:var(--bg);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .tabbtn{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;border-radius:8px;padding:6px 0;min-height:48px;color:var(--muted);font-size:11.5px;cursor:pointer}
+  .tabbtn.on{color:var(--hi-text);background:var(--hi);font-weight:600}
+  .tabbtn i{position:absolute;top:2px;inset-inline-start:52%;background:var(--mint);color:var(--charcoal);border-radius:999px;padding:0 6px;font-style:normal;font-size:11px;font-weight:700}
+  .me{bottom:calc(70px + env(safe-area-inset-bottom));left:10px}.me img{width:40px;height:40px}.me img.company{width:auto;height:32px}
+  .tour{bottom:calc(120px + env(safe-area-inset-bottom))}
+  input,textarea,select{font-size:16px}
+}
+@media(display-mode:standalone){body{overscroll-behavior-y:none}}
+@media(max-width:760px){
+  .drawer .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.drawer .tile{align-items:center;text-align:center;padding:12px 6px;font-size:12.5px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpis .card{padding:14px}.kpis .kpi b{font-size:24px}
+}
 </style></head><body><div id="app"></div><div id="toast" role="status"></div><script>// Shell, helpers and router. All dynamic text is inserted as text, never as HTML.
 // Storage can be unavailable (sandboxed frames, private mode); the app then asks for the password again.
 const stored = { get: () => { try { return sessionStorage.getItem('token') || ''; } catch { return ''; } },
@@ -233,12 +253,14 @@ async function render() {
         NAV.map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
           icon(ic), label, key === 'queue' && stats.waiting ? h('span', { class: 'count' }, String(stats.waiting)) : null)),
         h('div', { class: 'spacer' }),
+        !standalone() && !window.DEMO_ONLY && h('button', { class: 'nav', onclick: installApp }, icon('upload'), 'ثبت التطبيق'),
         h('button', { class: 'nav', onclick: () => startTour() }, icon('play'), 'عرض تفاعلي'),
         h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), 'فاتح وغامق'),
         h('button', { class: 'nav who', onclick: () => go('profile', { member: null }) }, user.photo ? h('img', { class: 'face', src: user.photo, alt: '' }) : h('span', { class: 'avatar' }, user.name.slice(0, 1)), h('span', {}, user.name, h('small', {}, user.roleName)))),
       h('main', { class: 'main' },
         state.demo && h('div', { class: 'banner' }, tag('وضع العرض', 'ok'), 'كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.', state.canExit && btn('خروج من العرض', () => { location.href = '/'; }, 'sm')),
         content)),
+    mobileBar(stats.waiting),
     me());
   window.scrollTo(0, scroll);
   if (typeof paintTour === 'function') paintTour();
@@ -259,7 +281,7 @@ function login() {
   document.getElementById('app').replaceChildren(h('div', { class: 'login stack' },
     card(null, h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), 'بوابة الحملات'),
       field('الإيميل (لأعضاء الفريق، والمالك يسيبه فاضي)', email), field('كلمة السر أو ADMIN_TOKEN', pass),
-      h('div', { class: 'row' }, btn('دخول', enter, 'go'), btn('جرب العرض التفاعلي', () => enterDemo(true), '', 'play')))), me());
+      h('div', { class: 'row' }, btn('دخول', enter, 'go'), !standalone() && btn('ثبت التطبيق', installApp, '', 'upload'), btn('جرب العرض التفاعلي', () => enterDemo(true), '', 'play')))), me());
 }
 
 async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; resetDemo(); await go('home'); startTour(); }
@@ -267,7 +289,39 @@ async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; 
 function start() {
   try { setTheme(localStorage.getItem('theme') || 'dark'); } catch {}
   if (window.DEMO_ONLY || location.search.includes('demo')) return enterDemo(!window.DEMO_ONLY);
+  const section = location.hash.slice(1);
+  if (NAV.some(n => n[0] === section)) state.page = section;
   if (state.token) render().catch(() => {}); else login();
+}
+
+// Installing the app: one click where the browser offers it, clear steps where it does not.
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('التطبيق اتثبت'); });
+if ('serviceWorker' in navigator && !window.DEMO_ONLY) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+async function installApp() {
+  if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const steps = [['iPhone و iPad', ['افتح الرابط في Safari', 'دوس زرار المشاركة', 'اختار "إضافة إلى الشاشة الرئيسية"'], ios],
+    ['Android', ['افتح الرابط في Chrome', 'دوس القائمة (3 نقط)', 'اختار "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية"'], /android/i.test(navigator.userAgent)],
+    ['Windows و Mac و Linux', ['في Chrome أو Edge: أيقونة التثبيت في شريط العنوان', 'وعلى Safari في Mac: ملف ثم "إضافة إلى Dock"'], !ios && !/android/i.test(navigator.userAgent)]]
+    .sort((a, b) => b[2] - a[2]);
+  drawer('ثبت التطبيق', h('p', { class: 'muted' }, 'التثبيت محتاج رابط HTTPS، أو localhost على نفس الجهاز.'),
+    steps.map(([title, list, mine]) => h('div', { class: 'item' }, h('div', { class: 'row' }, h('b', {}, title), mine && tag('جهازك', 'ok')), h('ol', {}, list.map(x => h('li', {}, x))))));
+}
+
+// Phones get a bottom bar with the daily screens, and everything else one tap away.
+function mobileBar(waiting) {
+  const tab = (key, label, ic, badge) => h('button', { class: 'tabbtn' + (state.page === key ? ' on' : ''), onclick: () => go(key) }, icon(ic), h('span', {}, label), badge ? h('i', {}, String(badge)) : null);
+  const more = () => {
+    const close = drawer('كل الأقسام', h('div', { class: 'tiles' }, NAV.map(([key, label, ic]) => h('button', { class: 'tile' + (state.page === key ? ' on' : ''), onclick: () => { close(); go(key); } }, icon(ic), h('b', {}, label)))),
+      h('div', { class: 'row', style: 'margin-top:14px' }, !standalone() && btn('ثبت التطبيق', () => { close(); return installApp(); }, 'go', 'upload'),
+        btn('عرض تفاعلي', () => { close(); return startTour(); }, '', 'play'), btn('فاتح وغامق', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'), '', 'moon')));
+  };
+  return h('nav', { class: 'tabbar' }, tab('home', 'اللوحة', 'home'), tab('inbox', 'المحادثات', 'chat'), tab('queue', 'الموافقات', 'check', waiting), tab('contacts', 'العملاء', 'users'),
+    h('button', { class: 'tabbtn', onclick: more }, icon('gear'), h('span', {}, 'المزيد')));
 }
 
 // Tool icons as served by logos.composio.dev, for the demo and as a fallback. The marks belong to their owners.

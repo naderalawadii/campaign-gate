@@ -725,7 +725,9 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
   const STATIC = {
     '/': ['index.html', 'text/html'], '/leads_template.csv': ['leads_template.csv', 'text/csv'], '/portrait.png': ['portrait.png', 'image/png'],
     '/icon.svg': ['icon.svg', 'image/svg+xml'], '/app.css': ['app.css', 'text/css'],
-    ...Object.fromEntries(['ui', 'pages', 'dashboard', 'contacts', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
+    '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'],
+    ...Object.fromEntries(['icon-192', 'icon-512', 'icon-maskable', 'apple-touch-icon'].map(n => [`/${n}.png`, [`${n}.png`, 'image/png']])),
+    ...Object.fromEntries(['ui', 'install', 'pages', 'dashboard', 'contacts', 'knowledge', 'connect', 'team', 'profile', 'learning', 'toollogos', 'demo', 'tour'].map(n => [`/${n}.js`, [`${n}.js`, 'text/javascript']])),
     ...Object.fromEntries(Object.keys(PROVIDERS).filter(n => n !== 'custom').map(n => n === 'anthropic' ? 'claude' : n).map(n => [`/logos/${n}.svg`, [`logos/${n}.svg`, 'image/svg+xml']])),
     ...Object.fromEntries(['arabic', 'latin'].flatMap(a => [400, 500, 600, 700].map(w => [`/fonts/${a}-${w}.woff2`, [`fonts/${a}-${w}.woff2`, 'font/woff2']])))
   };

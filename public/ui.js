@@ -99,12 +99,14 @@ async function render() {
         NAV.map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
           icon(ic), label, key === 'queue' && stats.waiting ? h('span', { class: 'count' }, String(stats.waiting)) : null)),
         h('div', { class: 'spacer' }),
+        !standalone() && !window.DEMO_ONLY && h('button', { class: 'nav', onclick: installApp }, icon('upload'), 'ثبت التطبيق'),
         h('button', { class: 'nav', onclick: () => startTour() }, icon('play'), 'عرض تفاعلي'),
         h('button', { class: 'nav', onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('moon'), 'فاتح وغامق'),
         h('button', { class: 'nav who', onclick: () => go('profile', { member: null }) }, user.photo ? h('img', { class: 'face', src: user.photo, alt: '' }) : h('span', { class: 'avatar' }, user.name.slice(0, 1)), h('span', {}, user.name, h('small', {}, user.roleName)))),
       h('main', { class: 'main' },
         state.demo && h('div', { class: 'banner' }, tag('وضع العرض', 'ok'), 'كل البيانات تجريبية، ومفيش أي رسالة بتتبعت.', state.canExit && btn('خروج من العرض', () => { location.href = '/'; }, 'sm')),
         content)),
+    mobileBar(stats.waiting),
     me());
   window.scrollTo(0, scroll);
   if (typeof paintTour === 'function') paintTour();
@@ -125,7 +127,7 @@ function login() {
   document.getElementById('app').replaceChildren(h('div', { class: 'login stack' },
     card(null, h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), 'بوابة الحملات'),
       field('الإيميل (لأعضاء الفريق، والمالك يسيبه فاضي)', email), field('كلمة السر أو ADMIN_TOKEN', pass),
-      h('div', { class: 'row' }, btn('دخول', enter, 'go'), btn('جرب العرض التفاعلي', () => enterDemo(true), '', 'play')))), me());
+      h('div', { class: 'row' }, btn('دخول', enter, 'go'), !standalone() && btn('ثبت التطبيق', installApp, '', 'upload'), btn('جرب العرض التفاعلي', () => enterDemo(true), '', 'play')))), me());
 }
 
 async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; resetDemo(); await go('home'); startTour(); }
@@ -133,5 +135,7 @@ async function enterDemo(canExit) { state.demo = true; state.canExit = canExit; 
 function start() {
   try { setTheme(localStorage.getItem('theme') || 'dark'); } catch {}
   if (window.DEMO_ONLY || location.search.includes('demo')) return enterDemo(!window.DEMO_ONLY);
+  const section = location.hash.slice(1);
+  if (NAV.some(n => n[0] === section)) state.page = section;
   if (state.token) render().catch(() => {}); else login();
 }

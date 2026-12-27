@@ -9,7 +9,7 @@ pub = root / "public"
 uri = lambda path, mime: f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
 
 css = re.sub(r"url\(/fonts/([\w-]+\.woff2)\)", lambda m: f"url({uri(pub / 'fonts' / m[1], 'font/woff2')})", (pub / "app.css").read_text())
-js = "\n".join((pub / f"{n}.js").read_text() for n in ("ui", "toollogos", "demo", "pages", "dashboard", "contacts", "knowledge", "connect", "team", "profile", "learning", "tour"))
+js = "\n".join((pub / f"{n}.js").read_text() for n in ("ui", "install", "toollogos", "demo", "pages", "dashboard", "contacts", "knowledge", "connect", "team", "profile", "learning", "tour"))
 assets = {"/portrait.png": uri(pub / "portrait.png", "image/png"), "/icon.svg": uri(pub / "icon.svg", "image/svg+xml")}
 assets.update({f"/logos/{f.name}": uri(f, "image/svg+xml") for f in (pub / "logos").glob("*.svg")})
 boot = f"window.DEMO_ONLY=true;state.assets={json.dumps(assets)};document.documentElement.dir='rtl';document.documentElement.lang='ar';document.documentElement.dataset.theme='dark';start();"
