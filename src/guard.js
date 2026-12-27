@@ -8,7 +8,7 @@ const norm = s => String(s || '').toLowerCase()
 
 // Phrases that mean "stop". Matching errs toward opting out: a wrong stop costs one lead, a missed one costs a report.
 const OPT_OUT = ['stop', 'unsubscribe', 'remove me', 'ايقاف', 'الغاء الاشتراك', 'الغي الاشتراك', 'بطل تبعت', 'كفايه رسايل',
-  'متبعتش', 'ماتبعتش', 'متبعتليش', 'ماتبعتليش', 'لا ترسل', 'لا تراسلني', 'مش عايز رسايل', 'مش عاوز رسايل', 'امسح رقمي', 'احذف رقمي'];
+  'متبعتش', 'ماتبعتش', 'متبعتليش', 'ماتبعتليش', 'لا ترسل', 'لا تراسلني', 'مش عايز رسايل', 'مش عاوز رسايل', 'ما تبعتليش', 'وقف الرسايل', 'مش مهتم', 'الغاء', 'الغوا الاشتراك', 'لا اريد رسائل', 'do not contact', 'opt out', 'امسح رقمي', 'احذف رقمي'];
 export const isOptOut = text => {
   const t = norm(text);
   if (t === 'وقف') return true;
@@ -33,8 +33,11 @@ export function checkContent(body) {
 
 export const hasConsent = c => {
   const d = Date.parse(c.consent_date);
-  return Boolean(String(c.consent_source || '').trim()) && /^\d{4}-\d{2}-\d{2}$/.test(c.consent_date || '') && !Number.isNaN(d) && d <= Date.now();
+  return Boolean(String(c.consent_source || '').trim()) && /^\d{4}-\d{2}-\d{2}$/.test(c.consent_date || '') && !Number.isNaN(d) && new Date(d).toISOString().slice(0,10) === c.consent_date && d <= Date.now();
 };
+
+export const linkedConsent = (contact,now) => hasConsent(contact) && Boolean(String(contact.consent_text || '').trim()) &&
+  now >= Date.parse(contact.consent_date) && now - Date.parse(contact.consent_date) <= 90 * 864e5;
 
 export function localHour(now = new Date(), timeZone = 'Africa/Cairo') {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
@@ -96,6 +99,16 @@ export function checkSend({ contact, campaign, enrollment, number, sentToday, ca
   if (contact.opted_out) reasons.push('العميل طلب الإيقاف');
   // Someone who wrote first may be answered for 24 hours: their own recorded message is the basis. It never counts as campaign consent.
   const answering = campaign.type === 'inbound' && isReply && Boolean(enrollment.last_in_at) && now - new Date(enrollment.last_in_at) < 24 * 36e5;
+  if (number.provider === 'linked') {
+    const age = now - new Date(enrollment.last_in_at);
+    if (isReply && !(enrollment.last_in_at && age >= 0 && age < 24 * 36e5)) reasons.push('انتهت مهلة الرد على الواتساب العادي');
+    if (!isReply) {
+      if (campaign.type === 'inbound' || enrollment.last_out_at) reasons.push('استنى رد العميل قبل أي متابعة');
+      if (!linkedConsent(contact,now))
+        reasons.push('مطلوب نص موافقة صريحة خلال آخر 90 يوم');
+      if (sentToday >= 5) reasons.push('حد الواتساب العادي 5 محادثات جديدة في اليوم');
+    }
+  }
   if (!answering && !hasConsent(contact)) reasons.push('مفيش موافقة موثقة (المصدر والتاريخ)');
   if (campaign.status !== 'active') reasons.push('الحملة مش مفعلة');
   if (number.paused) reasons.push('الرقم موقوف');

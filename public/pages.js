@@ -1,9 +1,15 @@
 // One click on a linked number sends. A manual number opens WhatsApp and waits for confirmation.
 function approval(m, done) {
-  const api_ = m.provider === 'cloud' || m.provider === 'composio', template = m.kind === 'template';
+  const api_ = m.provider === 'linked' || m.provider === 'cloud' || m.provider === 'composio', template = m.kind === 'template';
   const text = area(m.body, { rows: 5, readonly: template }), after = h('div', { class: 'row' });
   const confirmSent = async () => { await api(`messages/${m.id}/sent`, 'POST', {}); toast('اتسجلت'); await done(); };
   const reject = btn('رفض', async () => { await api(`messages/${m.id}/reject`, 'POST', {}); await done(); });
+  if (m.provider==='linked' && ['sending','approved'].includes(m.status)) {
+    const pending = h('div',{class:'row'},tag(m.status==='sending'?'جاري الإرسال':'معتمدة وفي انتظار الإرسال'),m.status==='approved' && reject,btn('تحديث',done,'sm'));
+    // Don't replace other unsaved edits in the approval queue.
+    if (state.page==='inbox') setTimeout(()=>{ if (pending.isConnected && !document.querySelector('textarea:focus, .drawer')) done(); },5000);
+    return pending;
+  }
   if (m.status === 'unconfirmed') return h('div', { class: 'stack' }, text, tag('مش متأكدين إنها وصلت: راجع WhatsApp', 'warn'),
     h('div', { class: 'row' }, btn('اتأكدت إنها وصلت', confirmSent, 'go'), reject));
   return h('div', { class: 'stack', 'data-tour': 'approval' }, text,
@@ -13,6 +19,7 @@ function approval(m, done) {
       btn(api_ ? 'موافق وابعت' : 'موافق', async () => {
         let r;
         try { r = await api(`messages/${m.id}/approve`, 'POST', { body: text.value }); } catch (e) { if (api_) await done(); throw e; }
+        if (r.queued) { toast('اتعمدت وفي انتظار تأكيد الإرسال'); return done(); }
         if (r.sent) { toast(`اتبعتت من ${r.sendFrom}`); return done(); }
         // In the demo no link is opened: the numbers are made up and may belong to real people.
         const open = state.demo ? btn('افتح WhatsApp (محاكاة)', () => toast('في التشغيل الحقيقي بيتفتح WhatsApp والرسالة مكتوبة'), '', 'send')
@@ -122,8 +129,8 @@ pages.inbox = async () => {
       lines.length > 1 && [[0, 'كل الأرقام'], ...lines].map(([id, label]) => h('button', { class: 'chip' + (line === id ? ' on' : ''), onclick: () => go('inbox', { line: id, conv: 0 }) }, label))));
   if (!current) return [title, card(null, empty('مفيش محادثات هنا. أول ما تبعت رسالة هتظهر.', btn('طابور الموافقات', () => go('queue'), 'go')))];
   const d = await api(`conversations/${current.id}`);
-  const inbound = d.campaign.type === 'inbound';
-  const imported = inbound && !d.enrollment.last_in_at;
+  const inbound = d.campaign.type === 'inbound' || ['linked','cloud'].includes(d.number.provider);
+  const imported = d.campaign.type==='inbound' && !d.enrollment.last_in_at;
   const reply = area('', { placeholder: inbound ? 'اكتب ردك هنا' : 'الصق رد العميل هنا', 'data-tour': 'reply' });
   const suggest = async () => { const r = await api(`conversations/${current.id}/draft`, 'POST', {}); toast(r.messageId ? 'جاهزة للموافقة' : (r.skipped || ['محتاج رد منك']).join('، ')); await render(); };
   const compose = async () => { await api(`conversations/${current.id}/compose`, 'POST', { text: reply.value }); toast('جاهزة للموافقة'); await render(); };
@@ -142,7 +149,7 @@ pages.inbox = async () => {
         h('div', { class: 'row' }, inbound ? btn('جهز ردي للموافقة', compose, 'go', 'check') : btn('سجل الرد وجهز الإجابة', record, 'go', 'spark', 'record'),
           btn(inbound ? 'خلي الوكيل يقترح' : 'أعد التجهيز', suggest))])),
     h('aside', { class: 'pane details' }, h('b', {}, d.contact.name || d.contact.phone), h('div', { class: 'muted' }, d.contact.company),
-      inbound && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله سجل موافقته الأول من صفحة العملاء.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
+      d.number.provider==='linked' ? h('p',{class:'muted'},'الردود بتوصل تلقائيًا. لازم تستنى رسالة من العميل قبل أي متابعة.') : d.campaign.type==='inbound' && h('p', { class: 'muted' }, imported ? 'محادثة مستوردة للقراءة والسياق: عشان تراسله سجل موافقته الأول من صفحة العملاء.' : 'هو اللي بدأ المحادثة: الرد متاح 24 ساعة من آخر رسالة منه، ومش هيدخل أي حملة من غير موافقة موثقة.'),
       h('dl', {}, [['الرقم', d.contact.phone], ['المسمى', d.contact.title], ['الحملة', d.campaign.name], ['من رقم', d.number.label], ['مصدر الموافقة', d.contact.consent_source], ['تاريخ الموافقة', d.contact.consent_date], ['ملاحظات', d.contact.notes]]
         .filter(x => x[1]).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('div', { style: 'margin-top:14px' }, btn('احجز اجتماع', () => bookMeeting(current.id, d.contact), 'go sm', null, 'meeting')),
@@ -258,7 +265,7 @@ pages.protection = async () => {
       h('div', { style: 'margin-top:12px' }, btn(n.paused ? 'تشغيل الرقم' : 'إيقاف طوارئ', async () => { await api(`numbers/${n.id}/pause`, 'POST', { paused: !n.paused }); await render(); }, 'sm')))),
       card('سجل الموافقات', h('p', {}, `${ok} من ${contacts.length} مؤهلين للتواصل`), h('div', { class: 'meter' }, h('i', { style: `width:${contacts.length ? (ok / contacts.length) * 100 : 0}%` })))),
     h('div', { class: 'two' },
-      card('القواعد المفعلة', [['موافقة موثقة', 'مصدر وتاريخ لكل عميل'], ['طلب الإيقاف', 'يقفل العميل نهائيًا'], ['الحد اليومي', 'لكل رقم، وأقصاه 50'], ['المتابعات', 'اتنين بالكتير، وبينهم 3 أيام'], ['ساعات التواصل', 'من 10 صباحًا إلى 9 مساءً'], ['المحتوى', 'نشاط ممنوع أو طلب بيانات حساسة يترفض'], ['الأرقام', 'العميل ما يتنقلش من رقم لرقم'], ['القوالب', 'خارج نافذة 24 ساعة قالب معتمد بس'], ['جودة الرقم', 'لو بقت حمرا أو Meta حظرت مؤقتًا، الرقم يقف'], ['الإيقاف التلقائي', 'عند البلوك أو كثرة طلبات الإيقاف أو قلة الرد']]
+      card('القواعد المفعلة', [['موافقة موثقة', 'مصدر وتاريخ لكل عميل'], ['طلب الإيقاف', 'يقفل العميل نهائيًا'], ['الحد اليومي', '5 بدايات للواتساب العادي المربوط، وحتى 50 لباقي الأرقام'], ['المتابعات', 'اتنين بالكتير، وبينهم 3 أيام'], ['ساعات التواصل', 'من 10 صباحًا إلى 9 مساءً'], ['المحتوى', 'نشاط ممنوع أو طلب بيانات حساسة يترفض'], ['الأرقام', 'العميل ما يتنقلش من رقم لرقم'], ['القوالب', 'خارج نافذة 24 ساعة قالب معتمد بس'], ['جودة الرقم', 'لو بقت حمرا أو Meta حظرت مؤقتًا، الرقم يقف'], ['الإيقاف التلقائي', 'عند البلوك أو كثرة طلبات الإيقاف أو قلة الرد']]
         .map(([k, v]) => h('div', { class: 'list-row' }, tag('مفعل', 'ok'), h('b', {}, k), h('span', { class: 'muted' }, v)))),
       card('تنبيهات', paused.length ? paused.map(c => h('div', { class: 'list-row' }, tag(c.name, 'warn'), c.pause_reason)) : empty('مفيش حملات موقوفة'),
         h('p', { class: 'muted' }, 'الأداة بتقلل خطر الحظر، ومفيش حد يقدر يضمن منعه نهائيًا. الحدود دي اختيارات محافظة مش أرقام معلنة من WhatsApp.')))];

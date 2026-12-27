@@ -20,6 +20,10 @@ export function createWhatsApp(fetchFn = fetch) {
     return data;
   }
   return {
+    async verify(number, version) {
+      const result = await call(`${BASE}/${version}/${number.waba_id}/phone_numbers?fields=id,display_phone_number&limit=100`, number);
+      return result.data?.some(n => n.id === number.phone_number_id && String(n.display_phone_number).replace(/\D/g, '') === number.phone);
+    },
     async send(number, version, to, message) {
       const data = await call(`${BASE}/${version}/${number.phone_number_id}/messages`, number, { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...message });
       return data.messages?.[0]?.id || '';

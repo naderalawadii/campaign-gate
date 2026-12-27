@@ -1,3 +1,9 @@
 node_modules
 data
 .env
+worker/node_modules
+worker/data
+worker/.env
+**/.wwebjs_auth
+**/.wwebjs_cache
+.git

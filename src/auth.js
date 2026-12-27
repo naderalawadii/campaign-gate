@@ -20,6 +20,8 @@ const MANAGER = [...AGENT, /^\/api\/campaigns/, /^\/api\/contacts\/import$/, /^\
 export function allowed(role, method, path) {
   if (role === 'owner') return true;
   if (path === '/api/me' || path === '/api/me/password' || path === '/api/me/profile' || path === '/api/logout') return true;
+  if (path === '/api/linked' || (method === 'POST' && (path === '/api/my-cloud' || /^\/api\/numbers\/\d+\/(auto|pause)$/.test(path))))
+    return role === 'agent' || role === 'manager';
   if (path.startsWith('/api/signup')) return false;
   if (path.startsWith('/api/team') || path.startsWith('/api/integrations') || path.startsWith('/api/connect')) return false;
   if (path === '/api/export') return role === 'manager';

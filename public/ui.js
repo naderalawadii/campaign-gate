@@ -96,7 +96,7 @@ async function render() {
   document.getElementById('app').replaceChildren(
     h('div', { class: 'shell' },
       h('nav', { class: 'side' },
-        h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), h('div', {}, 'بوابة الحملات', h('small', {}, 'ولا رسالة من غير موافقتك'))),
+        h('div', { class: 'logo' }, h('img', { src: asset('/icon.svg'), alt: '' }), h('div', {}, 'بوابة الحملات', h('small', {}, 'الموافقة قبل الإرسال هي الأساس'))),
         NAV.map(([key, label, ic]) => h('button', { class: 'nav' + (state.page === key ? ' on' : ''), 'data-tour': 'nav-' + key, onclick: () => go(key) },
           icon(ic), label, key === 'queue' && stats.waiting ? h('span', { class: 'count' }, String(stats.waiting)) : null)),
         h('div', { class: 'spacer' }),

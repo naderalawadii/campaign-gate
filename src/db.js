@@ -63,6 +63,15 @@ create table if not exists api_keys (id serial primary key, name text not null, 
 create table if not exists automations (id serial primary key, name text not null, event text not null, kind text not null, target text not null,
   headers text not null default '{}', body text not null default '{}', active boolean not null default true, last_status text default '');
 create table if not exists login_failures (email text primary key, count int not null, at timestamptz not null);
+alter table numbers add column if not exists managed_by int;
+alter table numbers add column if not exists auto_reply boolean not null default false;
+alter table messages add column if not exists automatic boolean not null default false;
+alter table messages add column if not exists dispatch_generation text;
+alter table messages add column if not exists dispatch_at timestamptz;
+create table if not exists linked_slots (
+  uid int primary key, generation text not null, state text not null, started timestamptz not null,
+  phone text not null default '', qr text not null default '', expires timestamptz, seen_at timestamptz);
+create unique index if not exists linked_incoming on messages(wa_id) where wa_id like 'linked:%';
 create table if not exists sessions (token_hash text primary key, user_id int not null references users(id), expires_at timestamptz not null);
 `;
 

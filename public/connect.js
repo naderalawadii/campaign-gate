@@ -141,22 +141,24 @@ function renameNumber(number) {
 }
 
 function addNumber() {
+  const owner = state.user?.role === 'owner';
   let mode = '';
   const box = h('div');
   const label = input('', { placeholder: 'مثال: رقم المبيعات' }), phone = input('', { dir: 'ltr', placeholder: '01xxxxxxxxx' }), cap = input('20', { type: 'number', min: 1, max: 50 });
   const pnid = input('', { dir: 'ltr' }), waba = input('', { dir: 'ltr' }), access = input('', { type: 'password' });
   const save = close => btn('اربط الرقم', async () => {
-    const saved = await api('numbers', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
+    const saved = await api(owner ? 'numbers' : 'my-cloud', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
     close(); toast(saved.warning || 'الرقم اتربط'); await render();
   }, 'go', 'check', 'save-number');
-  const options = [['manual', 'واتساب عادي أو Business', 'دقيقة واحدة. الأداة تفتح المحادثة والرسالة مكتوبة، وإنت تضغط إرسال من تليفونك أو WhatsApp Web.'],
+  const options = [['linked','واتساب عادي بـ QR','ربط غير رسمي من الموقع. استقبال وإرسال من غير نسخ ولصق.'],['manual', 'واتساب عادي أو Business', 'دقيقة واحدة. الأداة تفتح المحادثة والرسالة مكتوبة، وإنت تضغط إرسال من تليفونك أو WhatsApp Web.'],
     ['cloud', 'WhatsApp Cloud API الرسمي', 'إرسال فوري بعد الموافقة، والردود توصل لوحدها.'],
     ['qr', 'ربط رقم Business بـ QR', 'تسجيل Meta الرسمي: تمسح الكود من تطبيق WhatsApp Business والرقم يفضل شغال عليه.'],
-    ['composio', 'عن طريق Composio', 'لو حساب WhatsApp Business مربوط في Composio.']];
+    ['composio', 'عن طريق Composio', 'لو حساب WhatsApp Business مربوط في Composio.']].filter(([mode]) => mode==='linked' ? !state.demo : owner || mode==='cloud');
   let close;
   const paint = () => {
-    const common = h('div', { class: 'fields' }, field('اسم الرقم', label), field('رقم الواتساب', phone), field('محادثات جديدة في اليوم (حتى 50)', cap));
+    const common = h('div', { class: 'fields' }, field('اسم الرقم', label), field('رقم الواتساب', phone), owner ? field('محادثات جديدة في اليوم (حتى 50)',cap) : tag('حد الرقم 10 محادثات جديدة يوميًا'));
     box.replaceChildren(...[h('div', { class: 'tiles' }, options.map(([v, t, d]) => h('button', { class: 'tile' + (mode === v ? ' on' : ''), onclick: () => { mode = v; paint(); } }, h('b', {}, t), h('span', { class: 'muted' }, d)))),
+      mode === 'linked' ? linkedPanel() : null,
       mode === 'manual' ? h('div', {}, common, save(close)) : null,
       mode === 'cloud' ? h('div', {}, h('ol', {}, ['افتح developers.facebook.com واعمل App من نوع Business', 'ضيف منتج WhatsApp وسجل الرقم', 'انسخ Phone Number ID و WhatsApp Business Account ID واعمل Access Token دائم'].map(x => h('li', {}, x))),
         common, h('div', { class: 'fields' }, field('Phone Number ID', pnid), field('WhatsApp Business Account ID', waba), field('Access Token', access)), save(close)) : null,
@@ -231,7 +233,16 @@ function readLogo(file) {
 pages.settings = async () => {
   const [settings, providers, numbers] = [await api('settings'), await api('providers'), await api('numbers')];
   const owner = state.user?.role === 'owner';
-  if (!owner) return [head('الإعدادات', 'المالك بس اللي يقدر يغير الأرقام والمفاتيح'), card(null, empty('مفيش إعدادات متاحة لصلاحيتك'))];
+  if (state.user?.role==='viewer') return [head('الإعدادات','حساب المشاهدة ما يقدرش يربط رقم')];
+  const linked = state.demo ? null : await api('linked');
+  const session = !linked || linked.state==='disabled' ? null : card('جلسة واتساب العادي',
+    h('div',{class:'row'},linked.state==='ready' ? tag('متصل • '+linked.phone,'ok') :
+      tag(({off:'مش مربوط',pending:'جاري الربط',qr:'الكود جاهز',closing:'جاري الفصل',offline:'الخدمة غير متاحة'})[linked.state] || 'مطلوب إعادة الربط','warn'),
+      btn('إدارة الجلسة',()=>drawer('واتساب عادي بـ QR',linkedPanel()),'sm')),
+    h('p',{class:'muted'},'5 محادثات جديدة يوميًا بحد أقصى. وثّق نص الموافقة ومصدرها وتاريخها خلال آخر 90 يوم. ممنوع المتابعة قبل الرد. الحظر يظل ممكن. أثناء الفصل راجع الأجهزة المرتبطة على تليفونك.'));
+  if (!owner) return [head('أرقامي','اربط رقم شغل خاص بحسابك. إعدادات Webhook المشتركة عند المالك.',btn('ربط رقم',addNumber,'go','plus')),
+    session, ...numbers.filter(n=>n.managed_by===state.user.id).map(n=>card(n.label,tag(n.provider==='linked'?'واتساب عادي':'Cloud API'),replyControls(n),
+      btn(n.paused?'شغّل الرقم':'إيقاف طوارئ',async()=>{await api('numbers/'+n.id+'/pause','POST',{paused:!n.paused});await render();},'sm')))];
   const section = state.section || 'numbers';
   const secret = input('', { type: 'password', placeholder: settings.wa_secret_saved ? 'محفوظ، سيبه فاضي' : '' }), verify = input(settings.wa_verify_token, { dir: 'ltr', autocomplete: 'off' });
   const cc = input(settings.country_code, { dir: 'ltr' }), tz = input(settings.timezone, { dir: 'ltr' }), booking = input(settings.booking_link, { dir: 'ltr' }), optout = input(settings.opt_out_line);
@@ -239,12 +250,12 @@ pages.settings = async () => {
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   file.addEventListener('change', async () => { try { await save(() => ({}))(); await api('settings', 'PUT', { company_logo: await readLogo(file.files[0]) }); await render(); } catch (e) { toast(e.message); } });
   const body = {
-    numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
-      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.sync_status && tag(n.sync_status === 'declined' ? 'رفض مشاركة القديم' : n.sync_status === 'requested' ? 'المزامنة اتطلبت' : `مزامنة القديم ${n.sync_status.split(':')[1]}%`, n.sync_status === 'declined' ? 'warn' : 'ok'), n.paused && tag('واقف', 'warn'),
+    numbers: () => [session,card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
+      replyControls(n),tag(n.provider === 'linked' ? 'واتساب عادي' : n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.sync_status && tag(n.sync_status === 'declined' ? 'رفض مشاركة القديم' : n.sync_status === 'requested' ? 'المزامنة اتطلبت' : `مزامنة القديم ${n.sync_status.split(':')[1]}%`, n.sync_status === 'declined' ? 'warn' : 'ok'), n.paused && tag('واقف', 'warn'),
       btn('غير الاسم', () => renameNumber(n), 'sm'),
       n.provider === 'cloud' && btn('قوالب جاهزة', () => starterForm(n), 'sm'),
       n.provider === 'cloud' && btn('فعّل استقبال الردود', async () => { await api(`numbers/${n.id}/subscribe`, 'POST', {}); toast('استقبال الردود اتفعّل'); }, 'sm'),
-      owner && btn('حذف', () => removeNumber(n), 'sm'))),
+      owner && n.provider!=='linked' && btn('حذف', () => removeNumber(n), 'sm'))),
       !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
       card('استقبال الردود (Cloud API)', h('p', { class: 'muted' }, 'حط الرابط ده في إعدادات Webhook للتطبيق واشترك في حقل messages.'), h('p', { dir: 'ltr' }, (location.protocol === 'https:' ? location.origin : 'https://your-domain') + '/webhook'),
         h('div', { class: 'fields' }, field('Verify Token (كلمة تختارها)', verify), field('App Secret', secret)), btn('حفظ', save(() => ({ wa_verify_token: verify.value, wa_app_secret: secret.value })), 'go'))],
@@ -258,3 +269,51 @@ pages.settings = async () => {
     h('div', { class: 'tabs' }, [['numbers', 'أرقام الواتساب'], ['models', 'الموديلات'], ['company', 'الشركة والمنطقة']].map(([v, l]) => h('button', { class: 'chip' + (section === v ? ' on' : ''), 'data-tour': 'tab-' + v, onclick: () => go('settings', { section: v }) }, l))),
     h('div', { class: 'stack' }, body[section]())];
 };
+
+// Only the current sender can fetch their short-lived QR. Stop polling when the drawer closes.
+function linkedPanel() {
+  const panel = h('div',{class:'stack'});
+  const consent = input('',{type:'checkbox'});
+  const states = { disabled:'خدمة الربط محتاجة إعداد من مسؤول السيرفر.', off:'مش مربوط', pending:'جاري تجهيز الجلسة على السيرفر…',
+    qr:'افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز. امسح الكود من موبايلك.', ready:'متصل', offline:'خدمة الربط غير متاحة حاليًا',
+    failed:'فشل الربط. تأكد إن الرقم مش مربوط بحساب تاني وراجع الأجهزة المرتبطة.', expired:'انتهت مهلة الربط', closing:'جاري فصل الجهاز…' };
+  let timer;
+  const action = async action => {
+    clearTimeout(timer);
+    if (action==='pair' && !consent.checked) return toast('وافق على تنبيه الخصوصية الأول');
+    await api('linked','POST',{action,accept:consent.checked});
+    await refresh(true);
+  };
+  async function refresh(waiting=false) {
+    if (!panel.isConnected) return;
+    const r = await api('linked');
+    if (!panel.isConnected) return;
+    if (waiting && ['ready','off'].includes(r.state)) { toast(states[r.state]); await render(); return; }
+    const start = ['off','failed','expired'].includes(r.state);
+    panel.replaceChildren(h('p',{},states[r.state] || '',r.state==='ready' && '  +'+r.phone));
+    if (r.state==='disabled') return;
+    if (start) panel.append(h('p',{class:'muted'},'ربط غير رسمي ممكن يسبب تقييد الرقم أو حظره. استخدم رقم شغل مخصص. السيرفر بيحتفظ بالجلسة ويستقبل المحادثات الفردية الجديدة. بيانات العملاء بتدخل سجل الفريق، والنصوص ممكن تروح لمزوّد الذكاء الاصطناعي لتجهيز الرد.'),
+      h('label',{class:'row'},consent,'أنا صاحب الرقم أو مفوّض بربطه وموافق على معالجة الرسائل والمخاطر.'),
+      btn('اعرض QR على جهاز خاص',()=>action('pair'),'go'));
+    else {
+      if (r.qr) panel.append(h('img',{src:r.qr,alt:'كود مؤقت لربط واتساب',style:'width:min(100%,320px);margin:auto'}));
+      if (r.state!=='closing') panel.append(btn('افصل الجلسة',()=>action('disconnect'),'sm'));
+      if (['pending','qr','closing'].includes(r.state)) timer=setTimeout(()=>refresh(true).catch(()=>{}),3000);
+    }
+  }
+  setTimeout(()=>refresh().catch(()=>{}),0);
+  return panel;
+}
+
+function replyControls(n) {
+  if (state.demo || !['linked','cloud'].includes(n.provider) || (n.managed_by ?? 0)!==state.user.id) return false;
+  const change = async enabled => {
+    await api('numbers/'+n.id+'/auto','POST',{enabled});
+    await render();
+  };
+  return h('div',{class:'row'},tag(n.auto_reply?'الرد التلقائي شغال':'مراجعة كل رسالة',n.auto_reply?'warn':''),
+    n.auto_reply ? btn('أوقف الرد التلقائي',()=>change(false),'sm') :
+    !n.paused && btn('تفعيل الرد التلقائي',()=>drawer('ردود تلقائية على '+n.label,
+      h('p',{},'الوكيل هيبعت الردود النصية على الرسائل الواردة الجديدة من غير مراجعتك. لو العميل طلب موظف أو الرد فيه رابط، هيرجعلك. كل رسالة بداية حملة محتاجة موافقتك.'),
+      btn('فعّل الرد التلقائي',()=>change(true),'go')),'sm'));
+}
