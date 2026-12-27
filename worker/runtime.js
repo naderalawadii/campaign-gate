@@ -2,6 +2,7 @@ import { seal } from '../src/linked.js';
 
 export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now = () => new Date(), capacity = 4 }) {
   const running = new Map();
+  const attempts = new Map();
   const stamp = () => now().toISOString();
   const expires = slot => now() - new Date(slot.started) > 180000;
 
@@ -11,6 +12,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
   }
 
   async function close(slot, state) {
+    attempts.delete(slot.generation);
     const item = running.get(slot.generation);
     if (item) {
       running.delete(slot.generation);
@@ -24,14 +26,27 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
     await db.query("update messages set status='draft',automatic=false,error='الجلسة اتقفلت، راجع الرسالة' where dispatch_generation=$1 and status='approved'",[slot.generation]);
   }
 
+  // WhatsApp Web sometimes opens a page without a usable QR. Nothing is linked yet, so open a fresh one.
+  async function restart(slot,item) {
+    running.delete(slot.generation);
+    item.client.removeAllListeners();
+    await destroy(item.client);
+    await cleanup(slot.generation);
+    await db.query("update linked_slots set state='pending',qr='' where generation=$1 and state in ('pending','qr')",[slot.generation]);
+  }
+
   function start(slot) {
+    attempts.set(slot.generation,(attempts.get(slot.generation) || 0)+1);
     const client = createClient(slot.generation);
     const item = { client, active:false, busy:false, launched:+now() };
     running.set(slot.generation,item);
     const current = () => running.get(slot.generation) === item;
     const failed = () => { if (current()) item.failed = true; };
     client.on('auth_failure',failed);
-    client.on('disconnected',failed);
+    // After a scan the phone lists this device, so close() must log it out instead of retrying.
+    client.on('authenticated',() => { item.scanned = true; });
+    const startupFailed = () => { if (!slot.phone && !item.scanned && !client.info) item.retry = true; failed(); };
+    client.on('disconnected',startupFailed);
     client.on('qr', async code => {
       if (!current() || item.active || slot.phone || expires(slot)) return failed();
       try {
@@ -81,7 +96,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
         await db.log('linked_inbound_attention',{ uid:slot.uid }).catch(failed);
       }
     });
-    client.initialize().catch(failed);
+    client.initialize().catch(startupFailed);
   }
 
   async function tick() {
@@ -94,6 +109,7 @@ export function runtime({ db, hooks, key, createClient, renderQR, cleanup, now =
     for (const slot of rows) {
       const item = running.get(slot.generation);
       if (!slot.allowed || slot.state==='closing') { await close(slot,'off'); continue; }
+      if (item?.failed && item.retry && !item.scanned && !expires(slot) && attempts.get(slot.generation)<4) { await restart(slot,item); continue; }
       if (item?.failed || (item && !item.active && +now()-item.launched>180000)) { await close(slot,'failed'); continue; }
       if (slot.state!=='ready' && expires(slot)) { await close(slot,'expired'); continue; }
       if (!item) {

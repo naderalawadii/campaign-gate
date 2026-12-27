@@ -24,7 +24,8 @@ async function shutdown(){
   await db.close();
   await release();
 }
-for (const name of ['SIGINT','SIGTERM']) process.once(name,shutdown);
+// Closing the console window on Windows arrives as SIGHUP. Release the data lock there too.
+for (const name of ['SIGINT','SIGTERM','SIGHUP']) process.once(name,shutdown);
 server.once('error',async()=>{await shutdown();console.error('Server failed to listen. Check HOST and PORT.');process.exitCode=1;});
 server.listen(port,host,async()=>{
   if (process.env.EMBED_WORKER==='yes') {

@@ -13,7 +13,8 @@ let hide=false;
 const output=new Writable({write(chunk,_,cb){ if (!hide) process.stdout.write(chunk);cb(); }});
 const rl=createInterface({input:process.stdin,output,terminal:true});
 const ask=async (prompt,secret=false)=>{
-  process.stdout.write(prompt+' ');
+  // readline wipes its own line when it starts, so the question goes on the line above.
+  process.stdout.write('\n'+prompt+'\n> ');
   hide=secret;
   const result=await rl.question('');
   hide=false;
@@ -40,9 +41,14 @@ try {
     const probe=createServer().once('error',()=>fail(Error(t('البورت مشغول، اختار رقم تاني','Port busy. Choose another port.'))));
     probe.listen(port,'127.0.0.1',()=>probe.close(ok));
   });
-  const password=await ask(t('كلمة دخول المالك من 16 حرف إنجليزي ورقم ورمز من -_.!@','Owner password, 16+ characters using a-z A-Z 0-9 -_.!@'),true);
-  if(!/^[a-zA-Z0-9_.!@-]{16,128}$/.test(password) || password!==await ask(t('أعد كتابة كلمة الدخول','Repeat password'),true))
-    throw Error(t('راجع كلمة الدخول وتطابقها','Check password length, characters and confirmation'));
+  let password='';
+  for (let tries=1;!password;tries++) {
+    const first=await ask(t('كلمة دخول المالك: 16 حرف على الأقل من الحروف الإنجليزية والأرقام و -_.!@ (مش هتظهر وانت بتكتب)','Owner password: 16+ characters using a-z A-Z 0-9 -_.!@ (hidden while you type)'),true);
+    if (!/^[a-zA-Z0-9_.!@-]{16,128}$/.test(first)) console.log(t('كلمة الدخول قصيرة أو فيها حروف مش مسموحة','Password is too short or has unsupported characters'));
+    else if (first!==await ask(t('أعد كتابة كلمة الدخول','Repeat password'),true)) console.log(t('الكلمتين مش زي بعض','Passwords do not match'));
+    else password=first;
+    if (!password && tries===5) throw Error(t('شغّل الإعداد تاني','Run setup again'));
+  }
   const qr=await ask(t('خدمة QR غير رسمية وقد يتقيد الحساب. تحتاج Chrome وحزم npm إضافية. للتثبيت اكتب QR أو اضغط Enter للتخطي','Unofficial QR risks account restriction. Requires Chrome and extra npm packages. Type QR to install or Enter to skip'));
   let chrome='';
   if(qr.toUpperCase()==='QR') {

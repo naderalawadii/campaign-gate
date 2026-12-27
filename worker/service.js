@@ -8,12 +8,14 @@ import { createApp } from '../src/app.js';
 import { validKey } from '../src/linked.js';
 import { newToken } from '../src/auth.js';
 import { runtime } from './runtime.js';
+import { containBrowserError, sessionRoot } from './startup.js';
 
 export async function startWorker(root) {
+  if (!process.listeners('unhandledRejection').includes(containBrowserError)) process.on('unhandledRejection',containBrowserError);
   const key = process.env.LINKED_KEY;
   if (!validKey(key)) throw new Error('Set LINKED_KEY (32 random bytes in hex)');
   process.umask(0o077);
-  const dataPath = resolve(process.env.LINKED_DIR || './.wwebjs_auth');
+  const dataPath = sessionRoot();
   await mkdir(dataPath,{ recursive:true,mode:0o700 });
   const services = new Map();
   const max=Math.max(1,Number(process.env.LINKED_CAPACITY)||4);

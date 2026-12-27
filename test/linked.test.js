@@ -167,3 +167,30 @@ test('Cloud auto-reply requires a fresh signed event and explicit sender choice'
   await event('four','STOP');
   assert.deepEqual(sent,['201000000002']);
 });
+
+test('pairing reopens the page before a scan, never after one, and gives up',async()=>{
+  const db=await openDb({url:'',dataDir:'memory'}), key='ab'.repeat(32), clients=[];
+  let fail=true;
+  const service=runtime({db,hooks:{},key,renderQR:async c=>c,cleanup:async()=>{},createClient:()=>{
+    const c=Object.assign(new EventEmitter(),{initialize:async()=>{if(fail) throw Error('no QR');},destroy:async()=>{}});
+    clients.push(c);return c;
+  }});
+  const pair=id=>db.query("insert into linked_slots(uid,generation,state,started,slot) values(0,$1,'pending',$2,1) on conflict(uid,slot) do update set generation=$1,state='pending',started=$2",[id,new Date().toISOString()]);
+  const state=async()=>(await db.one('select state from linked_slots')).state;
+  await pair('one');
+  await service.tick();await service.tick();
+  assert.equal(await state(),'pending');
+  fail=false;
+  await service.tick();
+  assert.equal(clients.length,2);
+  await clients[1].listeners('qr')[0]('code');
+  assert.equal(await state(),'qr');
+  clients[1].emit('authenticated');clients[1].emit('disconnected','LOGOUT');
+  await service.tick();
+  assert.equal(await state(),'failed');
+  fail=true;clients.length=0;
+  await pair('two');
+  for(let i=0;i<12;i++) await service.tick();
+  assert.equal(clients.length,4);
+  assert.equal(await state(),'failed');
+});
