@@ -12,6 +12,6 @@ COPY src ./src
 COPY worker/*.js ./worker/
 RUN mkdir -p /sessions && chown node:node /sessions
 USER node
-ENV NODE_ENV=production CHROME_PATH=/usr/bin/chromium LINKED_DIR=/sessions SESSION_STORE=database LINKED_CAPACITY=2
+ENV NODE_ENV=production TINI_SUBREAPER=1 CHROME_PATH=/usr/bin/chromium LINKED_DIR=/sessions SESSION_STORE=database LINKED_CAPACITY=2
 ENTRYPOINT ["tini","--"]
 CMD ["node","worker/index.js"]
