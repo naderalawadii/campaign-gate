@@ -1,0 +1,227 @@
+// Integrations (Composio catalog), and settings: model provider, WhatsApp numbers, brand and region.
+const brand = (name, logo, slug) => {
+  const bundled = typeof TOOL_LOGOS !== 'undefined' && TOOL_LOGOS[slug];
+  const src = logo || bundled;
+  if (!src) return h('span', { class: 'brand' }, name.slice(0, 2));
+  const img = h('img', { src, alt: '' });
+  img.addEventListener('error', () => (bundled && img.src !== bundled ? (img.src = bundled) : img.replaceWith(name.slice(0, 2))));
+  return h('span', { class: 'brand' }, img);
+};
+const META = ['whatsapp', 'facebook', 'instagram', 'metaads', 'facebook_ads'];
+
+// What the connected tools actually do.
+function syncCard(settings, connected) {
+  const need = slug => !connected.includes(slug) && tag('اربط الأداة الأول', 'warn');
+  const slack = input(settings.slack_channel, { dir: 'ltr', placeholder: '#sales' });
+  const sheet = input('', { dir: 'ltr', placeholder: 'https://docs.google.com/spreadsheets/d/...' });
+  const push = select([['', 'لأ'], ['on', 'أيوه، تلقائي مع كل رد وتحقق هدف']], settings.hubspot_push);
+  const row = (slug, title, what, ...controls) => h('div', { class: 'item' }, h('div', { class: 'row' }, brand(title, '', slug), h('b', {}, title), need(slug)), h('p', { class: 'muted' }, what), controls);
+  const done = text => async () => { toast(text); await render(); };
+  return card('المزامنة والإجراءات',
+    row('hubspot', 'HubSpot', 'استيراد جهات الاتصال (من غير موافقة لحد ما توثقها)، وإرسال اللي ردوا للـ CRM.', field('إرسال تلقائي للـ CRM', push),
+      h('div', { class: 'row' }, btn('حفظ', async () => { await api('settings', 'PUT', { hubspot_push: push.value }); await done('اتحفظ')(); }, 'sm'),
+        btn('استورد من HubSpot', async () => { const r = await api('sync/hubspot/import', 'POST', {}); await done(`اتسجل ${r.imported} من HubSpot`)(); }, 'sm go', null, 'hubspot-import'),
+        btn('ابعت اللي ردوا', async () => { const r = await api('sync/hubspot/push', 'POST', {}); toast(`اتبعت ${r.pushed}${r.failed ? '، وفشل ' + r.failed : ''}`); }, 'sm'))),
+    row('googlesheets', 'Google Sheets', 'استيراد ليدز من شيت أول صف فيه هو أعمدة القالب.', field('رابط الشيت', sheet), btn('استورد من الشيت', async () => { const r = await api('sync/sheets', 'POST', { spreadsheet: sheet.value }); await done(`اتسجل ${r.imported}، مؤهل ${r.eligible}`)(); }, 'sm go')),
+    row('slack', 'Slack', 'تنبيه في القناة لما عميل يرد أو يحتاجك أو الهدف يتحقق.', field('القناة', slack), btn('حفظ', async () => { await api('settings', 'PUT', { slack_channel: slack.value }); toast('اتحفظ'); }, 'sm')),
+    row('googlecalendar', 'Google Calendar', 'احجز اجتماع بميعاد وMeet من جوه المحادثة، بزرار "احجز اجتماع".'),
+    row('whatsapp', 'WhatsApp', 'الإرسال من رقمك المربوط في Composio: اختار "عن طريق Composio" وإنت بتربط الرقم. استقبال الردود محتاج Webhook من Meta.', btn('اربط رقم', addNumber, 'sm')));
+}
+
+// Any system at all: it can push leads in with an API key, and be called on any event.
+function anyCard(data) {
+  const name = input('', { placeholder: 'اسم النظام' }), shown = h('div');
+  const origin = location.protocol === 'https:' ? location.origin : 'https://your-domain';
+  const rname = input('', { placeholder: 'مثال: ابعت للـ ERP' }), event = select(Object.entries(data.events));
+  const kind = select([['http', 'أي API أو Webhook'], ['composio', 'أي أمر من Composio']]), target = input('', { dir: 'ltr', placeholder: 'https://...  أو  SLACK_SEND_MESSAGE' });
+  const headers = area('', { dir: 'ltr', rows: 2, placeholder: '{"Authorization":"Bearer ..."}' }), body = area('{"name":"{{name}}","phone":"{{phone}}"}', { dir: 'ltr', rows: 4 });
+  return card('اربط أي نظام',
+    h('h2', {}, 'نظام بيبعتلنا ليدز'), h('p', { class: 'muted', dir: 'ltr' }, `POST ${origin}/api/v1/leads`),
+    data.keys.map(k => h('div', { class: 'list-row' }, h('b', {}, k.name), h('span', { class: 'muted' }, k.last_used ? 'اتستخدم' : 'لسه'), btn('امسح', async () => { await api(`connect/keys/${k.id}/delete`, 'POST', {}); await render(); }, 'sm'))),
+    h('div', { class: 'row' }, h('div', { style: 'flex:1' }, name), btn('اعمل API Key', async () => {
+      const { key } = await api('connect/keys', 'POST', { name: name.value });
+      shown.replaceChildren(h('div', { class: 'banner' }, 'انسخه دلوقتي، مش هيظهر تاني:', h('code', { dir: 'ltr', style: 'overflow-wrap:anywhere' }, key)));
+    }, 'go sm', null, 'make-key')), shown,
+    h('h2', { style: 'margin-top:18px' }, 'لما يحصل حدث، ابعت لأي مكان'),
+    data.automations.map(a => h('div', { class: 'list-row' }, h('b', {}, a.name), tag(data.events[a.event]), h('span', { class: 'muted', dir: 'ltr', style: 'overflow-wrap:anywhere;min-width:0' }, a.target), a.last_status && tag(a.last_status, a.last_status === 'تم' ? 'ok' : 'warn'),
+      btn('امسح', async () => { await api(`connect/automations/${a.id}/delete`, 'POST', {}); await render(); }, 'sm'))),
+    h('div', { class: 'fields' }, field('اسم القاعدة', rname), field('لما يحصل', event), field('النوع', kind), field('الرابط أو اسم الأمر', target),
+      h('div', { class: 'wide' }, field('Headers (للـ API بس)', headers)), h('div', { class: 'wide' }, field(`البيانات. المتغيرات: ${data.fields.map(f => `{{${f}}}`).join(' ')}`, body))),
+    btn('ضيف القاعدة', async () => { await api('connect/automations', 'POST', { name: rname.value, event: event.value, kind: kind.value, target: target.value, headers: headers.value, body: body.value }); toast('اتضافت'); await render(); }, 'go', 'plus', 'add-rule'));
+}
+
+pages.integrations = async () => {
+  const [settings, data] = [await api('settings'), await api('integrations')];
+  const key = input('', { type: 'password', placeholder: settings.composio_key_saved ? 'محفوظ، سيبه فاضي' : 'ak_...', dir: 'ltr' });
+  const user = input(settings.composio_user, { dir: 'ltr' });
+  const webhook = input(settings.webhook_url, { dir: 'ltr', placeholder: 'https://' });
+  const search = input(state.tool || '', { placeholder: `دور في ${data.toolkits.length} أداة` });
+  const categories = [...new Set(data.toolkits.flatMap(t => t.categories))].sort();
+  const category = state.category || '', only = Boolean(state.onlyConnected);
+  const grid = h('div', { class: 'tiles' }), more = h('div');
+  const connect = async t => {
+    const { url } = await api('integrations/connect', 'POST', { slug: t.slug });
+    if (state.demo) return toast(`في التشغيل الحقيقي بتفتح صفحة ${t.name} وتوافق`);
+    more.replaceChildren(h('div', { class: 'banner' }, `كمل ربط ${t.name}:`, h('a', { class: 'btn go', href: url, target: '_blank', rel: 'noopener' }, 'افتح صفحة الربط')));
+    more.scrollIntoView({ block: 'center' });
+  };
+  const tile = t => {
+    const linked = data.connected.includes(t.slug);
+    return h('div', { class: 'tile' + (linked ? ' on' : '') }, h('div', { class: 'row' }, brand(t.name, state.demo ? '' : t.logo, t.slug), h('b', { dir: 'ltr' }, t.name)),
+      h('span', { class: 'muted' }, t.categories[0] || ''), linked ? tag('مربوط', 'ok') : btn('اربط', () => connect(t), 'sm'));
+  };
+  let limit = 60;
+  const fill = () => {
+    state.tool = search.value;
+    const q = search.value.trim().toLowerCase();
+    const rows = data.toolkits.filter(t => (!category || t.categories.includes(category)) && (!only || data.connected.includes(t.slug)) && (!q || `${t.name} ${t.slug} ${t.description} ${t.categories.join(' ')}`.toLowerCase().includes(q)));
+    grid.replaceChildren(...rows.slice(0, limit).map(tile), ...(rows.length > limit ? [btn(`اعرض المزيد (${rows.length - limit})`, () => { limit += 60; fill(); })] : []), ...(rows.length ? [] : [empty('مفيش أداة بالاسم ده')]));
+  };
+  search.addEventListener('input', () => { limit = 60; fill(); }); fill();
+  const meta = data.toolkits.filter(t => META.includes(t.slug));
+  return [head('الربط', 'اربط أنظمة الشركة من مكان واحد عن طريق Composio'),
+    card('مفتاح Composio', h('p', { class: 'muted' }, 'خده من لوحة Composio. البيانات بتتحرك لما تضغط، أو لما تشغل المزامنة التلقائية بنفسك.'),
+      h('div', { class: 'fields' }, field('API Key', key), field('معرف المستخدم في Composio', user)),
+      btn('حفظ', async () => { await api('settings', 'PUT', { composio_api_key: key.value, composio_user: user.value }); toast('اتحفظ'); await render(); }, 'go')),
+    !data.configured ? card(null, empty('احفظ المفتاح علشان يظهر كل الأدوات المتاحة على Composio')) : [
+      meta.length ? h('div', { style: 'margin-top:14px' }, card('Meta وواتساب', h('p', { class: 'muted' }, 'ربط حسابات Meta من Composio. رقم WhatsApp المربوط هنا تقدر تبعت منه من الإعدادات.'), h('div', { class: 'tiles' }, meta.map(tile)))) : null,
+      h('div', { style: 'margin-top:14px', 'data-tour': 'catalog' }, card('كل الأدوات', more, h('div', { class: 'row', style: 'margin-bottom:10px' }, h('div', { style: 'flex:1;min-width:220px' }, search),
+        h('button', { class: 'chip' + (only ? ' on' : ''), onclick: () => go('integrations', { onlyConnected: !only }) }, `المربوط ${data.connected.length}`)),
+        h('div', { class: 'choices' }, [['', 'كل التصنيفات'], ...categories.map(c => [c, `${c} ${data.toolkits.filter(t => t.categories.includes(c)).length}`])].map(([v, l]) => h('button', { class: 'chip' + (category === v ? ' on' : ''), onclick: () => go('integrations', { category: v }) }, l))), grid))],
+    data.configured ? h('div', { style: 'margin-top:14px', 'data-tour': 'sync' }, syncCard(settings, data.connected)) : null,
+    h('div', { style: 'margin-top:14px', 'data-tour': 'anything' }, anyCard(await api('connect'))),
+    h('div', { style: 'margin-top:14px' }, card('Webhook مباشر', h('p', { class: 'muted' }, 'يبعت أحداث الردود وتحقق الهدف لـ n8n أو Make أو الـ CRM.'), field('الرابط', webhook), btn('حفظ', async () => { await api('settings', 'PUT', { webhook_url: webhook.value }); toast('اتحفظ'); })))];
+};
+
+const REGIONS = [['all', 'الكل'], ['west', 'أمريكي وأوروبي'], ['cn', 'صيني'], ['other', 'محلي ومخصص']];
+function modelsCard(settings, providers) {
+  const region = state.region || 'all';
+  const of = p => p.region === 'cn' ? 'cn' : ['ollama', 'custom'].includes(p.id) ? 'other' : 'west';
+  const chosen = providers.find(p => p.id === settings.provider) || providers[0];
+  const model = input(settings.model, { dir: 'ltr', placeholder: 'اسم الموديل' }), key = input('', { type: 'password', placeholder: settings.llm_key_saved ? 'محفوظ، سيبه فاضي' : '' });
+  const base = input(settings.llm_base_url || chosen.base || '', { dir: 'ltr' }), list = h('div', { class: 'choices' });
+  const save = async () => { await api('settings', 'PUT', { model: model.value, llm_api_key: key.value, llm_base_url: base.value === (chosen.base || '') ? '' : base.value }); toast('اتحفظ'); };
+  const logo = id => id === 'custom' ? '' : asset(`/logos/${id === 'anthropic' ? 'claude' : id}.svg`);
+  return card('مزود الموديل',
+    h('div', { class: 'choices' }, REGIONS.map(([v, l]) => h('button', { class: 'chip' + (region === v ? ' on' : ''), onclick: () => go('settings', { region: v }) }, l))),
+    h('div', { class: 'tiles', 'data-tour': 'providers' }, providers.filter(p => region === 'all' || of(p) === region).map(p => h('button', { class: 'tile' + (p.id === settings.provider ? ' on' : ''), onclick: async () => { await api('settings', 'PUT', { provider: p.id, model: '', llm_base_url: '' }); await render(); } },
+      h('div', { class: 'row' }, brand(p.label, logo(p.id)), h('b', {}, p.label))))),
+    h('h2', { style: 'margin-top:16px' }, `إعداد ${chosen.label}`),
+    h('div', { class: 'fields' }, field('مفتاح API', key), field('الموديل', model), !['anthropic', 'gemini'].includes(chosen.id) && field('رابط المزود', base)), list,
+    h('div', { class: 'row' }, btn('حفظ', async () => { await save(); await render(); }, 'go'),
+      btn('هات الموديلات المتاحة', async () => { await save(); const r = await api('llm/models', 'POST', {}); list.replaceChildren(...(r.models.length ? r.models.map(m => h('button', { class: 'chip' + (model.value === m ? ' on' : ''), dir: 'ltr', onclick: e => { model.value = m; list.querySelectorAll('.on').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } }, m)) : [tag('المزود ما رجعش قايمة، اكتب الاسم')])); }, '', 'spark', 'models'),
+      btn('اختبر الاتصال', async () => { await save(); toast('شغال: ' + (await api('llm/test', 'POST', {})).reply.slice(0, 80)); })));
+}
+
+function addNumber() {
+  let mode = '';
+  const box = h('div');
+  const label = input('', { placeholder: 'مثال: رقم المبيعات' }), phone = input('', { dir: 'ltr', placeholder: '01xxxxxxxxx' }), cap = input('20', { type: 'number', min: 1, max: 50 });
+  const pnid = input('', { dir: 'ltr' }), waba = input('', { dir: 'ltr' }), access = input('', { type: 'password' });
+  const save = close => btn('اربط الرقم', async () => {
+    await api('numbers', 'POST', { label: label.value, phone: phone.value, daily_cap: cap.value, provider: mode, phone_number_id: pnid.value, waba_id: waba.value, access_token: access.value });
+    close(); toast('الرقم اتربط'); await render();
+  }, 'go', 'check', 'save-number');
+  const options = [['manual', 'واتساب عادي أو Business', 'دقيقة واحدة. الأداة تفتح المحادثة والرسالة مكتوبة، وإنت تضغط إرسال من تليفونك أو WhatsApp Web.'],
+    ['cloud', 'WhatsApp Cloud API الرسمي', 'إرسال فوري بعد الموافقة، والردود توصل لوحدها.'],
+    ['qr', 'ربط رقم Business بـ QR', 'تسجيل Meta الرسمي: تمسح الكود من تطبيق WhatsApp Business والرقم يفضل شغال عليه.'],
+    ['composio', 'عن طريق Composio', 'لو حساب WhatsApp Business مربوط في Composio.']];
+  let close;
+  const paint = () => {
+    const common = h('div', { class: 'fields' }, field('اسم الرقم', label), field('رقم الواتساب', phone), field('محادثات جديدة في اليوم (حتى 50)', cap));
+    box.replaceChildren(...[h('div', { class: 'tiles' }, options.map(([v, t, d]) => h('button', { class: 'tile' + (mode === v ? ' on' : ''), onclick: () => { mode = v; paint(); } }, h('b', {}, t), h('span', { class: 'muted' }, d)))),
+      mode === 'manual' ? h('div', {}, common, save(close)) : null,
+      mode === 'cloud' ? h('div', {}, h('ol', {}, ['افتح developers.facebook.com واعمل App من نوع Business', 'ضيف منتج WhatsApp وسجل الرقم', 'انسخ Phone Number ID و WhatsApp Business Account ID واعمل Access Token دائم'].map(x => h('li', {}, x))),
+        common, h('div', { class: 'fields' }, field('Phone Number ID', pnid), field('WhatsApp Business Account ID', waba), field('Access Token', access)), save(close)) : null,
+      mode === 'qr' ? qrSignup(label, cap, () => close()) : null,
+      mode === 'composio' ? h('div', {}, common, h('div', { class: 'fields' }, field('Phone Number ID', pnid), field('WhatsApp Business Account ID (للقوالب)', waba)), save(close)) : null].filter(Boolean));
+  };
+  close = drawer('ربط رقم واتساب', box);
+  paint();
+}
+
+// Meta's Embedded Signup with WhatsApp Business App onboarding. Meta shows the QR; this page never does.
+function qrSignup(label, cap, close) {
+  const appId = input('', { dir: 'ltr' }), configId = input('', { dir: 'ltr' }), secret = input('', { type: 'password' });
+  const status = h('p', { class: 'muted' });
+  api('settings').then(s => { appId.value = s.meta_app_id || ''; configId.value = s.meta_config_id || ''; if (s.wa_secret_saved) secret.placeholder = 'محفوظ، سيبه فاضي'; });
+  const start = async () => {
+    await api('settings', 'PUT', { meta_app_id: appId.value.trim(), meta_config_id: configId.value.trim(), wa_app_secret: secret.value });
+    if (state.demo) {
+      await api('numbers', 'POST', { label: label.value || 'رقم مربوط بـ QR', phone: '201000000555', daily_cap: cap.value, provider: 'cloud' });
+      close(); toast('محاكاة: في التشغيل الحقيقي Meta بتعرض QR تمسحه من التطبيق'); return render();
+    }
+    if (location.protocol !== 'https:') throw new Error('تسجيل Meta بيشتغل على رابط HTTPS بس');
+    if (!appId.value || !configId.value) throw new Error('اكتب App ID و Configuration ID');
+    await loadFacebook(appId.value.trim(), (await api('settings')).graph_version);
+    status.textContent = 'كمل في نافذة Meta: اختار "WhatsApp Business App" وامسح الـ QR.';
+    let code = '', waba = '';
+    const finish = async () => {
+      if (!code || !waba) return;
+      window.removeEventListener('message', listen);
+      await api('signup/finish', 'POST', { code, waba_id: waba, label: label.value, daily_cap: cap.value });
+      close(); toast('الرقم اتربط'); await render();
+    };
+    const listen = event => {
+      if (!/^https:\/\/([\w-]+\.)?facebook\.com$/.test(event.origin)) return;
+      let data; try { data = JSON.parse(event.data); } catch { return; }
+      if (data.type !== 'WA_EMBEDDED_SIGNUP') return;
+      if (data.event?.startsWith('FINISH')) { waba = data.data?.waba_id || ''; finish().catch(e => (status.textContent = e.message)); }
+      else if (data.event === 'CANCEL' || data.event === 'ERROR') status.textContent = 'التسجيل ما كملش';
+    };
+    window.addEventListener('message', listen);
+    window.FB.login(r => { code = r.authResponse?.code || ''; code ? finish().catch(e => (status.textContent = e.message)) : (status.textContent = 'ما وافقتش على الربط'); },
+      { config_id: configId.value.trim(), response_type: 'code', override_default_response_type: true, extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
+  };
+  return h('div', {}, h('ol', {}, ['في developers.facebook.com: ضيف منتج Facebook Login for Business واعمل Configuration من نوع WhatsApp Embedded Signup',
+    'ضيف دومين الأداة في Allowed domains و Valid OAuth redirect URIs', 'التطبيق لازم يكون Live ومسموح له بالخاصية من Meta (لسه beta)'].map(x => h('li', {}, x))),
+    h('div', { class: 'fields' }, field('App ID', appId), field('Configuration ID', configId), field('App Secret', secret)), status,
+    btn('افتح تسجيل Meta وامسح QR', start, 'go', 'check', 'qr-start'));
+}
+
+function loadFacebook(appId, version) {
+  if (window.FB) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    window.fbAsyncInit = () => { window.FB.init({ appId, autoLogAppEvents: true, xfbml: true, version }); resolve(); };
+    const script = h('script', { src: 'https://connect.facebook.net/en_US/sdk.js', async: true, crossorigin: 'anonymous' });
+    script.addEventListener('error', () => reject(new Error('ما قدرناش نحمل Facebook SDK')));
+    document.body.append(script);
+  });
+}
+
+// Logos are resized in the browser so any picture stays small. Colors and type stay the brand's.
+function readLogo(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, 360 / img.width, 140 / img.height), c = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) }); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); resolve(c.toDataURL('image/png')); };
+    img.onerror = () => reject(new Error('الملف مش صورة'));
+    const reader = new FileReader(); reader.onload = () => (img.src = reader.result); reader.readAsDataURL(file);
+  });
+}
+
+pages.settings = async () => {
+  const [settings, providers, numbers] = [await api('settings'), await api('providers'), await api('numbers')];
+  const owner = state.user?.role === 'owner';
+  if (!owner) return [head('الإعدادات', 'المالك بس اللي يقدر يغير الأرقام والمفاتيح'), card(null, empty('مفيش إعدادات متاحة لصلاحيتك'))];
+  const section = state.section || 'numbers';
+  const secret = input('', { type: 'password', placeholder: settings.wa_secret_saved ? 'محفوظ، سيبه فاضي' : '' }), verify = input(settings.wa_verify_token, { dir: 'ltr' });
+  const cc = input(settings.country_code, { dir: 'ltr' }), tz = input(settings.timezone, { dir: 'ltr' }), booking = input(settings.booking_link, { dir: 'ltr' }), optout = input(settings.opt_out_line);
+  const save = body => async () => { await api('settings', 'PUT', body()); toast('اتحفظ'); await render(); };
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
+  file.addEventListener('change', async () => { try { await save(() => ({}))(); await api('settings', 'PUT', { company_logo: await readLogo(file.files[0]) }); await render(); } catch (e) { toast(e.message); } });
+  const body = {
+    numbers: () => [card('أرقام الواتساب', numbers.map(n => h('div', { class: 'list-row' }, brand(n.label, ''), h('div', {}, h('b', {}, n.label), h('div', { class: 'muted', dir: 'ltr' }, n.phone)),
+      tag(n.provider === 'manual' ? 'يدوي' : n.provider === 'composio' ? 'عبر Composio' : 'إرسال مباشر', n.provider === 'manual' ? '' : 'ok'), tag(`حد ${n.daily_cap}`), n.paused && tag('واقف', 'warn'))),
+      !numbers.length && empty('لسه مفيش أرقام'), btn('ربط رقم', addNumber, 'go', 'plus', 'add-number')),
+      card('استقبال الردود (Cloud API)', h('p', { class: 'muted' }, 'حط الرابط ده في إعدادات Webhook للتطبيق واشترك في حقل messages.'), h('p', { dir: 'ltr' }, (location.protocol === 'https:' ? location.origin : 'https://your-domain') + '/webhook'),
+        h('div', { class: 'fields' }, field('Verify Token (كلمة تختارها)', verify), field('App Secret', secret)), btn('حفظ', save(() => ({ wa_verify_token: verify.value, wa_app_secret: secret.value })), 'go'))],
+    models: () => modelsCard(settings, providers),
+    company: () => [card('لوجو الشركة', h('p', { class: 'muted' }, 'بيظهر جنب صورة نادر العوضي. الألوان والخط ثابتين.'), settings.company_logo ? h('img', { src: settings.company_logo, alt: '', style: 'max-height:80px;background:var(--off);padding:8px;border-radius:8px;margin-bottom:10px;display:block' }) : null, file,
+      settings.company_logo ? btn('شيل اللوجو', save(() => ({ company_logo: '' })), 'sm') : null),
+      card('المنطقة والرسائل', h('div', { class: 'fields' }, field('كود الدولة', cc), field('المنطقة الزمنية', tz), field('رابط الحجز', booking), field('سطر الإيقاف في أول رسالة', optout)),
+        btn('حفظ', save(() => ({ country_code: cc.value, timezone: tz.value, booking_link: booking.value, opt_out_line: optout.value })), 'go'))]
+  };
+  return [head('الإعدادات', 'الأرقام، الموديل، وهوية شركتك'),
+    h('div', { class: 'tabs' }, [['numbers', 'أرقام الواتساب'], ['models', 'الموديلات'], ['company', 'الشركة والمنطقة']].map(([v, l]) => h('button', { class: 'chip' + (section === v ? ' on' : ''), 'data-tour': 'tab-' + v, onclick: () => go('settings', { section: v }) }, l))),
+    h('div', { class: 'stack' }, body[section]())];
+};

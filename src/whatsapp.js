@@ -1,0 +1,69 @@
+// WhatsApp Cloud API, Meta's official sending route. No QR linking and no unofficial libraries.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+const BASE = 'https://graph.facebook.com';
+
+// definite=true: Meta refused, so nothing was sent. definite=false: the outcome is unknown, so never retry blindly.
+export class SendError extends Error {
+  constructor(message, { code, definite }) { super(message); this.code = code; this.definite = definite; }
+}
+
+export function createWhatsApp(fetchFn = fetch) {
+  async function call(url, number, body) {
+    let res;
+    try {
+      res = await fetchFn(url, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
+        headers: { authorization: `Bearer ${number.access_token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    } catch (e) { throw new SendError(`مفيش رد من Meta: ${e.message}`, { definite: false }); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new SendError(data.error?.message || `Meta HTTP ${res.status}`, { code: data.error?.code, definite: res.status < 500 });
+    return data;
+  }
+  return {
+    async send(number, version, to, message) {
+      const data = await call(`${BASE}/${version}/${number.phone_number_id}/messages`, number, { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...message });
+      return data.messages?.[0]?.id || '';
+    },
+    // Approved templates with a text body, as they are stored at Meta.
+    async templates(number, version) {
+      const data = await call(`${BASE}/${version}/${number.waba_id}/message_templates?fields=name,language,status,category,components&limit=100`, number);
+      return (data.data || []).filter(t => t.status === 'APPROVED').map(t => ({ name: t.name, lang: t.language, category: t.category,
+        body: t.components?.find(c => c.type === 'BODY')?.text || '' })).filter(t => t.body);
+    },
+    // Finishes Meta's Embedded Signup: the short-lived code becomes a business token, and the app subscribes to the account.
+    async signup({ version, appId, appSecret, code, wabaId }) {
+      const get = async (url, init) => {
+        const res = await fetchFn(url, { signal: AbortSignal.timeout(20000), ...init });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error?.message || `Meta HTTP ${res.status}`);
+        return data;
+      };
+      const { access_token } = await get(`${BASE}/${version}/oauth/access_token?${new URLSearchParams({ client_id: appId, client_secret: appSecret, code })}`);
+      const auth = { authorization: `Bearer ${access_token}` };
+      await get(`${BASE}/${version}/${wabaId}/subscribed_apps`, { method: 'POST', headers: auth });
+      const list = await get(`${BASE}/${version}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,is_on_biz_app`, { headers: auth });
+      const phone = list.data?.find(n => n.is_on_biz_app) || list.data?.[0];
+      if (!phone) throw new Error('مفيش رقم على الحساب ده');
+      return { access_token, phone_number_id: phone.id, phone: String(phone.display_phone_number || '').replace(/\D/g, ''), name: phone.verified_name || '' };
+    },
+    async quality(number, version) {
+      return (await call(`${BASE}/${version}/${number.phone_number_id}?fields=quality_rating`, number)).quality_rating || '';
+    }
+  };
+}
+
+// Meta signs each webhook with the app secret. An unsigned or wrongly signed call is ignored.
+export function validSignature(secret, raw, header) {
+  if (!secret || !header) return false;
+  const expected = Buffer.from('sha256=' + createHmac('sha256', secret).update(raw).digest('hex'));
+  const given = Buffer.from(String(header));
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+// {{1}}, {{2}}… are filled from contact fields in the order given. Returns null if a value is missing.
+export function renderTemplate(template, contact) {
+  const values = (template.params || []).map(p => String(p === 'first_name' ? String(contact.name || '').split(' ')[0] : contact[p] || '').trim());
+  let missing = false;
+  const body = template.body.replace(/\{\{(\d+)\}\}/g, (_, n) => values[n - 1] || (missing = true, ''));
+  return missing ? null : { body, values };
+}

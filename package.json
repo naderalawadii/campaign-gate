@@ -1,0 +1,9 @@
+{
+  "name": "whatsapp-assist-agent",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Consent-first WhatsApp campaign assistant: AI drafts, a human approves, then it sends through Meta's Cloud API or WhatsApp.",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node src/server.js", "test": "node --test" },
+  "dependencies": { "@electric-sql/pglite": "^0.2.17", "pg": "^8.13.1" }
+}
