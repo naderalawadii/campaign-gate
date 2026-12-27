@@ -925,7 +925,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['POST', /^\/api\/campaigns\/(\d+)\/status$/, async ([id], b) => {
       if (!['active', 'paused'].includes(b.status)) fail('حالة غلط');
-      return db.one(`update campaigns set status=$2, pause_reason='', health_since=case when $2='active' and status='paused' then $3::timestamptz else health_since end where id=$1 returning *`, [id, b.status, now().toISOString()]);
+      return db.one(`update campaigns set status=$2, pause_reason='', health_since=case when $2='active' and status<>'active' then $3::timestamptz else health_since end where id=$1 returning *`, [id, b.status, now().toISOString()]);
     }],
     ['POST', /^\/api\/campaigns\/(\d+)\/enroll$/, async ([id], b) => {
       const c = await db.one('select * from campaigns where id=$1', [id]) || fail('الحملة مش موجودة', 404);
