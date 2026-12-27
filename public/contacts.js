@@ -9,11 +9,42 @@ const STAGES = ['جديد', 'مؤهل', 'اجتماع', 'عرض سعر', 'تفا
 const INDUSTRIES = ['تعليم', 'برمجيات SaaS', 'عقارات', 'طبي', 'تجارة إلكترونية', 'تصنيع', 'مقاولات', 'خدمات مهنية', 'تسويق وإعلان', 'سياحة', 'مالي', 'لوجستيات', 'تجزئة', 'مطاعم'];
 const SIZES = ['1-10', '11-50', '51-200', '201-500', 'أكتر من 500'];
 
+// A single accessible modal. Restore focus and body scrolling on every exit path.
+let closeActiveDrawer = null;
 function drawer(title, ...kids) {
-  const close = () => box.remove();
-  const box = h('div', { class: 'drawer', onclick: e => e.target === box && close() }, h('section', {}, h('div', { class: 'top' }, h('h1', {}, title), h('div', { class: 'actions' }, btn(caption('إغلاق'), close, 'sm', 'x'))), kids));
-  document.querySelector('.drawer')?.remove();
+  closeActiveDrawer?.();
+  const previousFocus = document.activeElement;
+  let box;
+  const close = () => {
+    if (!box?.isConnected) return;
+    document.removeEventListener('keydown', onKey);
+    document.body.classList.remove('modal-open');
+    box.remove();
+    if (closeActiveDrawer === close) closeActiveDrawer = null;
+    if (previousFocus?.isConnected) previousFocus.focus({preventScroll:true});
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = [...box.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')]
+      .filter(el => el.getClientRects().length);
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length-1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  box = h('div', {class:'drawer', onclick:e=>e.target===box && close()},
+    h('section', {role:'dialog','aria-modal':'true','aria-label':title,tabindex:'-1'},
+      h('div', {class:'drawer-head'},
+        h('h1',{},title),
+        h('button',{type:'button',class:'drawer-close','aria-label':tr('إغلاق','Close'),onclick:close},
+          icon('x'),h('span',{},tr('إغلاق','Close')))),
+      h('div',{class:'drawer-body'},kids)));
   document.body.append(box);
+  document.body.classList.add('modal-open');
+  document.addEventListener('keydown',onKey);
+  closeActiveDrawer = close;
+  requestAnimationFrame(()=>box.querySelector('.drawer-close')?.focus({preventScroll:true}));
   return close;
 }
 
