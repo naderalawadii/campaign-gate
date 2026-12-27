@@ -150,7 +150,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
       [campaignId, new Date(c.health_since).toISOString()]);
     const problem = guard.healthProblem(h);
     if (!problem) return;
-    await db.query(`update campaigns set status='paused', pause_reason=$2 where id=$1`, [campaignId, problem]);
+    await db.query(`update campaigns set status='paused', pause_reason=$2 where id=$1 and status<>'deleted'`, [campaignId, problem]);
     await notify('campaign_auto_paused', { campaignId, problem });
   }
 
@@ -938,7 +938,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
     }],
     ['GET', /^\/api\/campaigns$/, (_, b, user) => db.query(`select c.*, count(e.id)::int enrolled,
       count(e.id) filter (where e.last_out_at is not null)::int contacted, count(e.id) filter (where e.last_in_at is not null)::int replied,
-      count(e.id) filter (where e.status='won')::int won from campaigns c left join enrollments e on e.campaign_id=c.id join numbers n on n.id=c.number_id where c.type<>'inbound' and (n.managed_by is null or n.managed_by=$1)
+      count(e.id) filter (where e.status='won')::int won from campaigns c left join enrollments e on e.campaign_id=c.id join numbers n on n.id=c.number_id where c.type<>'inbound' and c.status<>'deleted' and (n.managed_by is null or n.managed_by=$1)
       group by c.id order by c.id desc`,[sender(user)])],
     ['POST', /^\/api\/campaigns$/, async (_, b, user) => {
       if (!b.name?.trim() || !b.goal?.trim()) fail('اسم الحملة والهدف مطلوبين');
@@ -993,6 +993,24 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
         await query('delete from enrollments where id=any($1::int[])', [free]);
         return { removed: free.length, kept: ids ? ids.length - free.length : rows.length - free.length };
       });
+    }],
+    // A campaign that reached no one is erased. Otherwise it is hidden and its conversations stay,
+    // because daily caps and the one-introduction rule are counted from them.
+    ['DELETE', /^\/api\/campaigns\/(\d+)$/, async ([id]) => {
+      const result = await db.atomic(async query => {
+        if (!(await query("select id from campaigns where id=$1 and status<>'deleted' for update", [id])).length) return null;
+        await query(`update messages set status='rejected' where status in ('draft','approved') and enrollment_id in (select id from enrollments where campaign_id=$1)`, [id]);
+        const free = (await query(`select e.id from enrollments e where e.campaign_id=$1 and e.last_out_at is null and e.last_in_at is null and not exists
+          (select 1 from messages m where m.enrollment_id=e.id and not (m.direction='out' and m.status='rejected'))`, [id])).map(r => r.id);
+        await query('delete from messages where enrollment_id=any($1::int[])', [free]);
+        await query('delete from enrollments where id=any($1::int[])', [free]);
+        const kept = (await query(`update enrollments set status=case when status<>'drafted' then status
+          when last_in_at is not null and (last_out_at is null or last_in_at>last_out_at) then 'replied' else 'sent' end where campaign_id=$1 returning id`, [id])).length;
+        await query(kept ? "update campaigns set status='deleted' where id=$1" : 'delete from campaigns where id=$1', [id]);
+        return { ok: true, kept };
+      }) || fail('الحملة مش موجودة', 404);
+      await db.log('campaign_deleted', { campaignId: Number(id), kept: result.kept });
+      return result;
     }],
     ['PUT', /^\/api\/campaigns\/(\d+)\/templates$/, async ([id], b) => {
       const clean = t => {
@@ -1239,6 +1257,7 @@ export function createApp({ db, token, llm = complete, now = () => new Date(), w
           } else if (campaign) {
             const c = await db.one('select * from campaigns where id=$1', [campaign[1]]);
             if (c?.type === 'inbound') fail('مش حملة',403);
+            if (c?.status === 'deleted') fail('الحملة مش موجودة',404);
             if (c) {
               const ids = [...JSON.parse(c.number_ids || '[]'),c.number_id];
               if (await db.one('select id from numbers where id=any($1::int[]) and managed_by<>$2', [ids,sender(user)])) fail('مش حملتك',403);

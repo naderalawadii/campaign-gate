@@ -98,7 +98,8 @@ export function checkSend({ contact, campaign, enrollment, number, sentToday, ca
   const reasons = [];
   if (contact.opted_out) reasons.push('العميل طلب الإيقاف');
   // Someone who wrote first may be answered for 24 hours: their own recorded message is the basis. It never counts as campaign consent.
-  const answering = campaign.type === 'inbound' && isReply && Boolean(enrollment.last_in_at) && now - new Date(enrollment.last_in_at) < 24 * 36e5;
+  // The same holds for a conversation left behind by a deleted campaign.
+  const answering = (campaign.type === 'inbound' || campaign.status === 'deleted') && isReply && Boolean(enrollment.last_in_at) && now - new Date(enrollment.last_in_at) < 24 * 36e5;
   if (number.provider === 'linked') {
     const age = now - new Date(enrollment.last_in_at);
     if (isReply && !(enrollment.last_in_at && age >= 0 && age < 24 * 36e5)) reasons.push('انتهت مهلة الرد على الواتساب العادي');
@@ -110,7 +111,7 @@ export function checkSend({ contact, campaign, enrollment, number, sentToday, ca
     }
   }
   if (!answering && !hasConsent(contact)) reasons.push('مفيش موافقة موثقة (المصدر والتاريخ)');
-  if (campaign.status !== 'active') reasons.push('الحملة مش مفعلة');
+  if (campaign.status !== 'active' && !(campaign.status === 'deleted' && answering)) reasons.push('الحملة مش مفعلة');
   if (number.paused) reasons.push('الرقم موقوف');
   if (contact.number_id && contact.number_id !== number.id) reasons.push('العميل مرتبط برقم تاني، ومفيش تدوير أرقام');
   if (['won', 'lost', 'blocked'].includes(enrollment.status)) reasons.push('المحادثة مقفولة');

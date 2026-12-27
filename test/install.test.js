@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
+import { Script } from 'node:vm';
+import { readdirSync, readFileSync } from 'node:fs';
 
 test('the app can be installed on any host: manifest, icons and worker are served', async () => {
   const app = createApp({ db: await openDb({ url: '', dataDir: 'memory' }), token: 'test-token-123456' });
@@ -15,4 +17,9 @@ test('the app can be installed on any host: manifest, icons and worker are serve
   // The worker must never keep private data.
   assert.match(await readFile(new URL('../public/sw.js', import.meta.url), 'utf8'), /api\|webhook/);
   server.close();
+});
+
+test('every dashboard script parses', () => {
+  const dir = new URL('../public/', import.meta.url);
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.js'))) new Script(readFileSync(new URL(f, dir), 'utf8'), { filename: f });
 });

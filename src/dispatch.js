@@ -68,7 +68,7 @@ export function createDispatch({ db, context, settings, gate, fail, now, markSen
     const claimed = await db.one(`update messages set status='sending',dispatch_at=$2 where id=$1 and status='approved'
       and exists (select 1 from linked_slots l join numbers n on n.phone=l.phone and n.managed_by=l.uid
         join contacts k on k.id=$4 join campaigns c on c.id=$5
-        where l.generation=$3 and l.state='ready' and n.id=$6 and not n.paused and not k.opted_out and c.status='active'
+        where l.generation=$3 and l.state='ready' and n.id=$6 and not n.paused and not k.opted_out and c.status in ('active','deleted')
           and (not messages.automatic or n.auto_reply)) returning id`,
       [m.id,now().toISOString(),slot.generation,ctx.contact.id,ctx.campaign.id,n.id]);
     if (!claimed) return;

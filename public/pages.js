@@ -198,9 +198,20 @@ pages.campaigns = async () => {
       h('div', { class: 'row' },
         btn(tr('تعديل الحملة', 'Edit campaign'), () => go('campaigns', { wizard: c.enrolled ? 4 : 2, campaign: c.id, segment: '' })),
         btn(caption('جهز 5 مسودات'), () => draftBatch(c.id), 'go', 'spark'),
-        c.status === 'active' && btn(caption('إيقاف'), async () => { await api(`campaigns/${c.id}/status`, 'POST', { status: 'paused' }); await render(); })))))
+        c.status === 'active' && btn(caption('إيقاف'), async () => { await api(`campaigns/${c.id}/status`, 'POST', { status: 'paused' }); await render(); }),
+        btn(tr('حذف', 'Delete'), () => removeCampaign(c), '', null, 'delete-campaign')))))
       : card(null, empty('لسه مفيش حملات. ابدأ بأول واحدة.', btn(caption('حملة جديدة'), () => go('campaigns', { wizard: 1 }), 'go')))];
 };
+
+function removeCampaign(c) {
+  let close;
+  close = drawer(tr('حذف الحملة', 'Delete campaign'), h('div', {}, h('p', {}, h('b', {}, c.name)),
+    h('p', {}, c.contacted || c.replied
+      ? tr('الحملة هتختفي ومسوداتها هتتلغي، ومفيش رجوع. المحادثات اللي بدأت هتفضل في صفحة المحادثات.', 'The campaign disappears and its drafts are cancelled. This cannot be undone. Conversations that started stay in Conversations.')
+      : tr('الحملة ومسوداتها هيتحذفوا نهائيًا، ومفيش رجوع.', 'The campaign and its drafts are deleted for good. This cannot be undone.')),
+    h('p', { class: 'muted' }, tr('سجلات العملاء وموافقاتهم مش هتتأثر.', 'Lead records and their consent are not affected.')),
+    btn(tr('احذف الحملة', 'Delete campaign'), async () => { await api(`campaigns/${c.id}`, 'DELETE'); close(); toast(tr('الحملة اتحذفت', 'Campaign deleted')); await render(); }, 'go', 'check', 'confirm-delete-campaign')));
+}
 
 async function draftBatch(id) {
   const { results } = await api(`campaigns/${id}/draft`, 'POST', { limit: 5 });

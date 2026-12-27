@@ -91,5 +91,28 @@ test('leads arrive from a sheet with evidence, and every campaign step can be ed
   await db.query("update messages set status='sent',sent_at=now()"); await db.query('update enrollments set last_out_at=now()');
   assert.strictEqual((await post(`campaigns/${c.id}/remove`, { all: true })).data.removed, 0);
   assert.strictEqual((await call(`campaigns/${c.id}`, 'PUT', { type: 'outbound' })).status, 400);
+
+  // Deleting a campaign that reached someone hides it. The conversation and the daily count stay.
+  const total = (await call('contacts')).data.length;
+  const sentToday = async () => (await call('numbers')).data.find(n => n.id === n2.id).sent_today;
+  const before = await sentToday();
+  assert.deepStrictEqual((await call(`campaigns/${c.id}`, 'DELETE')).data, { ok: true, kept: 1 });
+  assert.strictEqual((await call('campaigns')).data.length, 0);
+  assert.deepStrictEqual([before, await sentToday()], [1, 1]);
+  for (const [path, method] of [[`campaigns/${c.id}/status`, 'POST'], [`campaigns/${c.id}`, 'PUT'], [`campaigns/${c.id}`, 'DELETE']])
+    assert.strictEqual((await call(path, method, { status: 'active' })).status, 404, 'a deleted campaign cannot come back');
+  const [chat] = (await call('conversations')).data;
+  const cold = await post(`conversations/${chat.id}/compose`, { text: 'متابعة' });
+  assert.ok(cold.status !== 200 || (await post(`messages/${cold.data.messageId}/approve`, {})).status === 422, 'no follow-up from a deleted campaign');
+
+  // One that reached nobody is erased with its drafts. The leads stay.
+  await post('contacts', { phone: '01000000016', name: 'سارة', consent_source: 'فورم', consent_date: '2026-12-20' });
+  const d = (await post('campaigns', { name: 'z', goal: 'حجز', number_ids: [n2.id] })).data;
+  await post(`campaigns/${d.id}/enroll`, {}); await post(`campaigns/${d.id}/status`, { status: 'active' }); await post(`campaigns/${d.id}/draft`);
+  assert.strictEqual((await call('queue')).data.length, 1);
+  assert.deepStrictEqual((await call(`campaigns/${d.id}`, 'DELETE')).data, { ok: true, kept: 0 });
+  assert.strictEqual((await call('queue')).data.length, 0);
+  assert.strictEqual((await db.query('select 1 as x from campaigns where id=$1', [d.id])).length, 0);
+  assert.strictEqual((await call('contacts')).data.length, total + 1);
   server.close();
 });

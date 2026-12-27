@@ -180,10 +180,17 @@ async function demoApi(path, method, body) {
       return clone({ total: db.contacts.length, eligible: fit.length, optedOut: db.contacts.filter(x => x.opted_out).length, noConsent: db.contacts.filter(x => !x.opted_out && !x.consent_source).length, weakConsent: 0, segments: Object.entries(groups).map(([name, count]) => ({ name, count })),
         people: db.enrollments.filter(e => e.campaign_id === id).reverse().map(e => { const k = by('contacts', e.contact_id); return { id: e.id, name: k.name, phone: k.phone, company: k.company, status: e.status, started: msgs(e.id).length > 0 }; }) });
     }
-    if (method === 'GET') return clone(db.campaigns.map(c => { const e = db.enrollments.filter(x => x.campaign_id === c.id), has = (x, d) => msgs(x.id).some(m => m.direction === d);
+    if (method === 'GET') return clone(db.campaigns.filter(c => c.status !== 'deleted').map(c => { const e = db.enrollments.filter(x => x.campaign_id === c.id), has = (x, d) => msgs(x.id).some(m => m.direction === d);
       return { ...c, enrolled: e.length, contacted: e.filter(x => has(x, 'out')).length, replied: e.filter(x => has(x, 'in')).length, won: e.filter(x => x.status === 'won').length }; }).reverse());
     if (!rawId) { if (!body.name?.trim()) throw new Error('اسم الحملة مطلوب'); const c = { id: db.next++, ...body, number_id: body.number_ids[0], number_ids: JSON.stringify(body.number_ids), template: '', followup_template: '', status: 'draft', strategy: '', instructions: '', conditions: '{}', max_followups: body.type === 'outbound' ? 1 : 2, pause_reason: '' }; db.campaigns.push(c); return clone(c); }
     const c = by('campaigns', id);
+    if (method === 'DELETE') {
+      const mine = db.enrollments.filter(e => e.campaign_id === id), kept = mine.filter(e => db.messages.some(m => m.enrollment_id === e.id && !['draft', 'approved', 'rejected'].includes(m.status))).map(e => e.id);
+      db.messages = db.messages.filter(m => !mine.some(e => e.id === m.enrollment_id) || (kept.includes(m.enrollment_id) && !['draft', 'approved'].includes(m.status)));
+      db.enrollments = db.enrollments.filter(e => e.campaign_id !== id || kept.includes(e.id));
+      if (kept.length) c.status = 'deleted'; else db.campaigns = db.campaigns.filter(x => x !== c);
+      return { ok: true, kept: kept.length };
+    }
     if (method === 'PUT' && body.number_ids) { if (!body.name?.trim()) throw new Error('اسم الحملة مطلوب'); body = { ...body, number_id: body.number_ids[0], number_ids: JSON.stringify(body.number_ids) }; }
     if (method === 'PUT') Object.assign(c, body, body.conditions ? { conditions: JSON.stringify(body.conditions) } : {}, body.max_followups !== undefined ? { max_followups: Number(body.max_followups) } : {});
     const audience = () => {
