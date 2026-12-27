@@ -4,7 +4,8 @@
 param(
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampaignGate'),
   [string]$ArchivePath = '',
-  [switch]$PrepareOnly
+  [switch]$PrepareOnly,
+  [switch]$ForceBundledNode
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -22,7 +23,7 @@ function FindNode {
   }
   $a=Get-Command node.exe -ErrorAction SilentlyContinue
   $b=Get-Command npm.cmd -ErrorAction SilentlyContinue
-  if ($a -and $b) {
+  if ($a -and $b -and -not $ForceBundledNode) {
     $ver=& $a.Source --version 2>$null
     if ($LASTEXITCODE -eq 0 -and $ver -match '^v24\.') {return @{exe=$a.Source;npm=$b.Source}}
   }

@@ -35,6 +35,11 @@ jobs:
           & .\Install-Windows.ps1 -InstallDir $dir -ArchivePath $zip -PrepareOnly
           if($LASTEXITCODE -ne 0){throw "Rerun failed"}
           if(Test-Path (Join-Path $dir ".env")){throw "Preflight unexpectedly created credentials"}
+          # Exercise the no-existing-Node path: official Node 24 ZIP + SHA-256 verification.
+          $bundled=Join-Path $env:RUNNER_TEMP "cg-no-node"
+          & .\Install-Windows.ps1 -InstallDir $bundled -ArchivePath $zip -PrepareOnly -ForceBundledNode
+          if($LASTEXITCODE -ne 0){throw "Bundled Node download and verification failed"}
+          if(-not (Test-Path (Join-Path $bundled ".runtime\node\node.exe"))){throw "Bundled Node executable missing"}
           Push-Location $dir
           try { npm test; if($LASTEXITCODE -ne 0){throw "Windows app tests failed"} }
           finally { Pop-Location }
