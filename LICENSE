@@ -1,21 +1,23 @@
-"Commons Clause" License Condition v1.0
+Campaign Gate Source-Available License v1.0
 
-The Software is provided to you by the Licensor under the License, as defined below, subject to the following condition.
+Copyright (c) 2026 Nader Al-Awadi. All rights reserved.
 
-Without limiting other conditions in the License, the grant of rights under the License will not include, and the License does not grant to you, the right to Sell the Software.
+"Software" means Campaign Gate by Nader Al-Awadi, its source code and bundled user interface. "Licensor" means Nader Al-Awadi. "Licensee" means a person or legal entity accepting this License by downloading, installing, copying or using the Software.
 
-For purposes of the foregoing, "Sell" means practicing any or all of the rights granted to you under the License to provide to third parties, for a fee or other consideration (including without limitation fees for hosting or consulting/support services related to the Software), a product or service whose value derives, entirely or substantially, from the functionality of the Software. Any license notice or attribution required by the License must also include this Commons Clause License Condition notice.
+1. Permission. Subject to all terms below, Licensor grants Licensee a non-exclusive, worldwide, royalty-free, non-transferable license to download, install, run, copy and modify the Software solely for Licensee's own internal operations. A marketing, sales or other agency may operate the Software for its clients and charge for managed services, including campaigns, consulting, strategy and implementation, provided the agency does not distribute, resell or offer the Software itself as a standalone service or product.
 
-Software: whatsapp-assist-agent
-License: MIT
-Licensor: Nader Al-Awadi
+2. Client data and services. Licensee uses its own hosting, databases, credentials, numbers, service-provider accounts and permissions and remains responsible for lawful processing and messaging, opt-in records, security, expenses and compliance with third-party platform terms. Licensor does not receive client data by virtue of this License.
 
-MIT License
+3. Attribution and brand. All permitted copies, modified instances and forks must retain visible identification as "Campaign Gate by Nader Al-Awadi", the original product logo, attribution, proprietary notices and published brand appearance, including the charcoal, mint, gold, off-white and slate palette and supplied typography. Licensee may add its company's logo and identity alongside, but may not remove, obscure, impersonate, replace or materially alter the product branding. Client-branded messages must identify the actual sender; the product attribution does not imply Licensor's endorsement of client communications.
 
-Copyright (c) 2026 Nader Al-Awadi
+4. Restrictions. No resale, sublicensing, paid standalone hosting, software-as-a-service access supplied to third parties as a separate product, white-label distribution, transfer of ownership claims or distribution of a version that removes Licensor's notices or product brand. Do not represent any derivative as the original vendor's official release. Distribution of modified source or executables is not permitted without Licensor's separate written permission, except private internal copies within Licensee's organization and its personnel.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+5. Third-party software. Each bundled third-party component remains under its respective license. This License does not override third-party license terms or trademark rights.
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+6. No warranty or support. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. TO THE FULLEST EXTENT PERMITTED BY LAW, LICENSOR IS NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL OR CONSEQUENTIAL DAMAGES ARISING FROM ITS USE. This License does not promise uninterrupted access, exemption from WhatsApp restrictions, or support or updates.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+7. Termination. Rights under this License end if Licensee breaches its conditions and does not remedy the breach within 30 days of written notice, except where immediate termination is legally justified. On termination Licensee must stop using and distributing the Software, without affecting its ownership of client data.
+
+8. No trademark license. Except for the mandatory in-product attribution above, no right to use the Licensor's name, likeness or marks in advertising or endorsements is granted.
+
+Version 1.0. For commercial redistribution, white-label rights or hosted software licensing, obtain separate written permission from the Licensor.
