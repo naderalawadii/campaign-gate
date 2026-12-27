@@ -44,6 +44,39 @@ async function testViewport(width,height=800,forcePhone=false) {
 try {
   for(const width of [320,360,390,430,768,844,1280]) await testViewport(width,800);
   await testViewport(980,800,true); // Android browser desktop-site mode with physical phone screen
+
+  // Every view is rendered using synthetic demo data; no external API calls or sends.
+  {
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    page.on('pageerror',e=>errors.push('all-pages: '+e.message));
+    await page.goto(base,{waitUntil:'networkidle'});
+    await page.locator('.shell').waitFor();
+    const sections=await page.evaluate(()=>visibleNav().map(([key])=>key));
+    for(const section of sections) {
+      await page.evaluate(async name=>{await go(name);},section);
+      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+      assert.ok(overflow<=2,'Page '+section+' overflows 390px by '+overflow);
+    }
+    await page.close();
+  }
+  // True server response (not demo) must explain why QR cannot pair before a worker exists.
+  {
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    page.on('pageerror',e=>errors.push('live-qr: '+e.message));
+    await page.goto('http://127.0.0.1:8766',{waitUntil:'networkidle'});
+    await page.locator('input[type="password"]').fill('test-password-123456');
+    await page.getByRole('button',{name:/دخول|Sign in/}).first().click();
+    await page.locator('.shell').waitFor({timeout:20000});
+    await page.evaluate(async()=>{await go('settings',{section:'numbers'});});
+    await page.getByRole('button',{name:/ربط رقم/}).first().click();
+    await page.locator('.drawer .tile').filter({hasText:/QR غير رسمي/}).first().click();
+    await page.locator('.qr-setup-help').waitFor({timeout:10000});
+    assert.equal(await page.locator('.qr-setup-help a[href*="WHATSAPP.md"]').count(),1);
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+    assert.ok(overflow<=2,'Actual QR setup overflows mobile screen');
+    await page.screenshot({path:'/tmp/mobile-qr-diagnostics.png'});
+    await page.close();
+  }
   assert.deepEqual(errors,[],'No uncaught browser exceptions');
   console.log('Mobile responsive checks passed at 320, 360, 390, 430, 768, 844, 1280 pixels and forced phone mode');
 } finally { await browser.close(); }
