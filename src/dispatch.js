@@ -5,7 +5,7 @@ export function createDispatch({ db, context, settings, gate, fail, now, markSen
   async function check(ctx, message, body, s, automatic) {
     const reasons = [...await gate(ctx,s,message.id), ...guard.checkContent(body)];
     if (ctx.number.provider === 'linked' && !ctx.isReply) {
-      if (!message.first || !guard.isOptOut(body)) reasons.push('أول رسالة لازم تتضمن طريقة إيقاف واضحة');
+      if (!message.first) reasons.push('استنى رد العميل قبل أي متابعة');
       reasons.push(...guard.checkFirstMessage(body,guard.OUTBOUND_DEFAULTS));
       const previous = await db.one(`select 1 from messages m join enrollments e on e.id=m.enrollment_id
         where e.contact_id=$1 and m.direction='out' and m.kind<>'import' and m.status in ('sent','unconfirmed','sending')

@@ -29,7 +29,7 @@ test('roles are enforced by the server, secrets stay hidden, leads and logo are 
   assert.strictEqual((await call('settings', 'GET', null, session)).data.wa_verify_token, undefined);
 
   await call(`team/${user.id}`, 'PUT', { role: 'agent' });
-  assert.strictEqual((await call('contacts', 'POST', { phone: '01000000001', name: 'ليد', source_type: 'Outbound' }, session)).data.eligible, false);
+  assert.strictEqual((await call('contacts', 'POST', { phone: '01000000001', name: 'ليد', source_type: 'Outbound' }, session)).data.ok, true);
   assert.strictEqual((await call('campaigns', 'POST', { name: 'x', goal: 'y' }, session)).status, 403);
   await call(`team/${user.id}`, 'PUT', { role: 'manager' });
   assert.strictEqual((await call('settings', 'PUT', { tone: 'ودود' }, session)).status, 200);

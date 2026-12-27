@@ -27,7 +27,7 @@ test('Composio sync and sending, Meta signup and profiles', async () => {
   };
   assert.strictEqual((await call('sync/hubspot/import', 'POST', {})).status, 502); // no key yet
   await call('settings', 'PUT', { composio_api_key: 'ak', meta_app_id: '1', wa_app_secret: 's', slack_channel: '#sales' });
-  assert.strictEqual((await call('sync/hubspot/import', 'POST', {})).data.noConsent, 1);
+  assert.strictEqual((await call('sync/hubspot/import', 'POST', {})).data.eligible, 1);
   assert.strictEqual((await call('sync/sheets', 'POST', { spreadsheet: 'https://docs.google.com/spreadsheets/d/1abcdefghijklmnopqrstuvwxyz/edit' })).data.eligible, 1);
 
   const signed = await call('signup/finish', 'POST', { code: 'c', waba_id: '42' });

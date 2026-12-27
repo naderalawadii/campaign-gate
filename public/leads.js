@@ -1,10 +1,10 @@
-// Lead import used by the Leads page and the campaign wizard: pick a source, match columns, record consent, import.
+// Lead import used by the Leads page and the campaign wizard: pick a source, match columns, import.
 const LEAD_FIELDS = [['phone', tr('رقم الموبايل', 'Phone')], ['name', tr('الاسم', 'Name')], ['company', tr('الشركة', 'Company')], ['title', tr('المسمى الوظيفي', 'Job title')], ['email', tr('الإيميل', 'Email')], ['city', tr('المدينة', 'City')]];
 const MORE_FIELDS = [['country', tr('الدولة', 'Country')], ['industry', tr('المجال', 'Industry')], ['company_size', tr('حجم الشركة', 'Company size')], ['source_channel', tr('قناة المصدر', 'Source channel')], ['interest', tr('مهتم بإيه', 'Interested in')], ['deal_value', tr('قيمة الفرصة', 'Deal value')],
-  ['website', tr('الموقع', 'Website')], ['linkedin', tr('لينكدإن', 'LinkedIn')], ['notes', tr('ملاحظات', 'Notes')], ['consent_source', tr('وافق منين', 'Consent source')], ['consent_date', tr('تاريخ الموافقة', 'Consent date')], ['consent_text', tr('نص الموافقة', 'Consent text')]];
+  ['website', tr('الموقع', 'Website')], ['linkedin', tr('لينكدإن', 'LinkedIn')], ['notes', tr('ملاحظات', 'Notes')]];
 
 function leadReport(r) {
-  return tr(`اتسجل ${r.imported}: جاهز للتواصل ${r.eligible}، من غير موافقة ${r.noConsent}`, `${r.imported} saved: ${r.eligible} ready, ${r.noConsent} without consent`)
+  return tr(`اتسجل ${r.imported}: جاهز للتواصل ${r.eligible}`, `${r.imported} saved: ${r.eligible} ready`)
     + (r.optedOut ? tr(`، طلبوا الإيقاف ${r.optedOut}`, `, ${r.optedOut} opted out`) : '') + (r.invalid.length ? tr(`، أرقام غلط ${r.invalid.length}`, `, ${r.invalid.length} invalid numbers`) : '');
 }
 
@@ -84,20 +84,13 @@ function leadImport({ done, segment = '', start = '' }) {
     const column = select([['', tr('كل الصفوف', 'All rows')], ...Object.keys(p.values).map(c => [c, c])]), value = select([]);
     const paint = () => { value.hidden = !column.value; value.replaceChildren(...(p.values[column.value] || []).map(v => h('option', { value: v }, v))); };
     column.addEventListener('change', paint); paint();
-    const today = new Date().toISOString().slice(0, 10), where = input('', { placeholder: tr('مثال: فورم الموقع', 'Example: website form') }), when = input('', { type: 'date', max: today }), words = area('', { rows: 2, placeholder: tr('مثال: موافق أستقبل رسائل واتساب من الشركة عن خدماتها', 'Example: I agree to receive WhatsApp messages from the company about its services') }), sure = h('input', { type: 'checkbox' });
-    const consent = h('div', { class: 'fields' }, field(tr('وافقوا منين', 'Where they agreed'), where), field(tr('أقدم تاريخ موافقة في القايمة', 'Oldest consent date in this list'), when), h('div', { class: 'wide' }, field(tr('النص اللي وافقوا عليه', 'The words they agreed to'), words)),
-      h('label', { class: 'check wide' }, sure, h('span', {}, tr('أؤكد إن كل اللي في القايمة دي وافقوا فعلًا يستقبلوا رسائل واتساب مننا، ومعايا دليل.', 'I confirm everyone in this list agreed to receive WhatsApp messages from us, and I hold the evidence.'))));
-    const mode = select([['', tr('مش متأكد، أو الموافقة في عمود عندي', 'Not sure, or consent is in a column')], ['all', tr('كلهم وافقوا، وهسجل الدليل', 'Everyone agreed, and I will record the evidence')]]);
-    consent.hidden = true; mode.addEventListener('change', () => { consent.hidden = !mode.value; });
     show(h('h2', {}, from.title), h('p', {}, tr(`${p.total} صف، منهم ${p.phones} برقم صحيح.`, `${p.total} rows, ${p.phones} with a valid number.`), p.more && tr(' ده أول جزء بس، فضيّق الاختيار من المصدر لو محتاج الباقي.', ' This is the first part only. Narrow the source if you need the rest.')),
       h('div', { class: 'wrap' }, h('table', {}, h('thead', {}, h('tr', {}, p.columns.slice(0, 8).map(c => h('th', {}, c)))), h('tbody', {}, p.sample.map(r => h('tr', {}, p.columns.slice(0, 8).map(c => h('td', {}, h('span', { dir: 'auto' }, r[c])))))))),
       h('h2', {}, tr('طابق الأعمدة', 'Match the columns')), h('p', { class: 'muted' }, tr('طابقنا اللي عرفناه. راجعه وعدله.', 'We matched what we recognised. Review and change it.')),
       LEAD_FIELDS.map(pick), h('details', {}, h('summary', {}, tr('أعمدة تانية', 'More columns')), h('div', { style: 'margin-top:10px' }, MORE_FIELDS.map(pick))),
       h('div', { class: 'fields', style: 'margin-top:14px' }, field(tr('خد مين؟', 'Which rows'), h('div', { class: 'stack' }, column, value)), field(tr('اسم المجموعة (بتختارها في الحملة)', 'Group name (you pick it in a campaign)'), group)),
-      h('h2', {}, tr('الموافقة', 'Consent')), h('p', { class: 'muted' }, tr('وجود العميل في الـ CRM مش معناه إنه وافق. من غير موافقة بيتسجل، بس مش بيتبعتله.', 'Being in your CRM is not consent. Leads without consent are saved but cannot be messaged.')), field(tr('العملاء دول وافقوا يستقبلوا رسائلك؟', 'Did these leads agree to hear from you?'), mode), consent,
       h('div', { class: 'row' }, btn(tr('استورد الليدز', 'Import leads'), async () => {
-        const r = await api('sync/leads/import', 'POST', { ...from, mapping: map, segment: group.value.trim(), filter: column.value ? { column: column.value, value: value.value } : {},
-          ...(mode.value && { consent: { source: where.value, date: when.value, text: words.value, confirmed: sure.checked } }) });
+        const r = await api('sync/leads/import', 'POST', { ...from, mapping: map, segment: group.value.trim(), filter: column.value ? { column: column.value, value: value.value } : {} });
         toast(leadReport(r)); await done(r, group.value.trim());
       }, 'go', 'check', 'lead-import'), back()));
   }

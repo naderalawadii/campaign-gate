@@ -6,7 +6,7 @@ const TOUR = [
   { page: 'integrations', target: 'catalog', title: caption('اربط أنظمتك'), text: caption('CRM وتقويم وإيميل وإعلانات من Composio، ببحث وتصنيفات.'), try: caption('دور على HubSpot') },
   { page: 'learning', target: 'learn', title: caption('الوكيل بيتعلم'), text: caption('من تعديلاتك ورفضك ونتائج المحادثات، ومن شاتات WhatsApp القديمة وأدواتك. مفيش درس بيتطبق من غير اعتمادك.'), try: 'اضغط اتعلم من شغلي واعتمد درس' },
   { page: 'integrations', target: 'sync', title: caption('شغل المزامنة'), text: caption('استيراد من HubSpot وGoogle Sheets، وتنبيه Slack، وإرسال للـ CRM، وحجز اجتماع من المحادثة.'), try: caption('اضغط استورد من HubSpot') },
-  { page: 'contacts', target: 'add-lead', title: caption('دخل العملاء'), text: caption('ارفع CSV أو ضيف ليد ليد، بمصدره وفرصته ودليل موافقته.'), try: caption('اضغط ضيف ليد') },
+  { page: 'contacts', target: 'add-lead', title: caption('دخل العملاء'), text: caption('ارفع CSV أو ضيف ليد ليد، بمصدره وفرصته.'), try: caption('اضغط ضيف ليد') },
   { page: 'campaigns', target: 'new-campaign', title: caption('ابني الحملة'), text: caption('أربع خطوات. لو Outbound تحدد شروطه: مين يدخل، وأيام وساعات الإرسال، وحد الحملة.'), try: caption('اضغط حملة جديدة') },
   { page: 'queue', target: 'approval', title: caption('وافق فتتبعت'), text: caption('على الرقم المربوط، ضغطة موافق بتبعت للعميل فورًا.'), try: caption('اضغط موافق وابعت') },
   { page: 'inbox', target: 'record', title: caption('كمل المحادثة'), text: caption('الرد بيتسجل والوكيل يجهز الإجابة. جرب "إيقاف" وشوف العميل بيتقفل.'), try: caption('اختار محادثة والصق رد') },
